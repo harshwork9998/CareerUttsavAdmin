@@ -81,23 +81,9 @@ CREATE INDEX IF NOT EXISTS "registrations_eventId_ambassadorPhoneLast10_idx"
 CREATE INDEX IF NOT EXISTS "registrations_legacyCategoryPhoneDuplicateGroupId_idx"
   ON "registrations"("legacyCategoryPhoneDuplicateGroupId");
 
-CREATE UNIQUE INDEX IF NOT EXISTS "registrations_school_phone_per_event_key"
-  ON "registrations"("eventId", "schoolContactPhoneLast10")
-  WHERE "kind" = 'school' AND "schoolContactPhoneLast10" IS NOT NULL;
-
-CREATE UNIQUE INDEX IF NOT EXISTS "registrations_partner_reg_phone_per_event_key"
-  ON "registrations"("eventId", "partnerRegContactPhoneLast10")
-  WHERE "kind" = 'partner_registration'
-    AND "partnerRegContactPhoneLast10" IS NOT NULL
-    AND "legacyCategoryPhoneDuplicateGroupId" IS NULL;
-
-CREATE UNIQUE INDEX IF NOT EXISTS "registrations_ambassador_phone_per_event_key"
-  ON "registrations"("eventId", "ambassadorPhoneLast10")
-  WHERE "kind" = 'student_ambassador'
-    AND "ambassadorPhoneLast10" IS NOT NULL
-    AND "legacyCategoryPhoneDuplicateGroupId" IS NULL;
-
 -- ─── Legacy duplicate helpers (approved pairs only) ─────────────────────────
+-- Partial unique indexes are created AFTER approved legacy allowances and group ids
+-- are seeded (existing production duplicate pairs must be exempt first).
 
 CREATE OR REPLACE FUNCTION registration_approved_legacy_ids(
   p_kind "RegistrationKind"
@@ -298,6 +284,22 @@ WHERE r."eventId" = g."eventId"
     r."ambassadorPhoneLast10"
   ) = g.phone_last10
   AND r.id = ANY (g.ids);
+
+CREATE UNIQUE INDEX IF NOT EXISTS "registrations_school_phone_per_event_key"
+  ON "registrations"("eventId", "schoolContactPhoneLast10")
+  WHERE "kind" = 'school' AND "schoolContactPhoneLast10" IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS "registrations_partner_reg_phone_per_event_key"
+  ON "registrations"("eventId", "partnerRegContactPhoneLast10")
+  WHERE "kind" = 'partner_registration'
+    AND "partnerRegContactPhoneLast10" IS NOT NULL
+    AND "legacyCategoryPhoneDuplicateGroupId" IS NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS "registrations_ambassador_phone_per_event_key"
+  ON "registrations"("eventId", "ambassadorPhoneLast10")
+  WHERE "kind" = 'student_ambassador'
+    AND "ambassadorPhoneLast10" IS NOT NULL
+    AND "legacyCategoryPhoneDuplicateGroupId" IS NULL;
 
 -- ─── Capacity enforcement (serialized per event/kind/phone key) ───────────────
 

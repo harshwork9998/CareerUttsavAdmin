@@ -101,7 +101,8 @@ describePg("registration category phone triggers (PostgreSQL)", () => {
     await clientB.connect();
 
     const insertOne = async (client: Client, suffix: string) => {
-      const id = `test-concurrent-${suffix}-${Date.now()}`;
+      const stamp = Date.now();
+      const id = `test-concurrent-${suffix}-${stamp}`;
       try {
         await client.query("BEGIN");
         await client.query(
@@ -113,7 +114,7 @@ describePg("registration category phone triggers (PostgreSQL)", () => {
             $1, $2, 'partner_registration', 'UNKNOWN', $3, 'Test',
             'Confirmed', 'Waived', NOW(), NOW(), $4, $5
           )`,
-          [id, `CU-TST-${suffix}`, eventId, phone, last10]
+          [id, `CU-TST-${suffix}-${stamp}`, eventId, phone, last10]
         );
         await new Promise((resolve) => setTimeout(resolve, 150));
         await client.query("COMMIT");
