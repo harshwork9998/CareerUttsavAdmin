@@ -1,0 +1,96 @@
+import { phoneLast10FromWaId } from "@/lib/server/whatsapp/campaign-phone";
+import { CURRENT_EVENT_ID } from "@/lib/current-events";
+import { renderFoodCouponPng } from "@/lib/server/coupons/coupon-image";
+import { prisma } from "@/lib/server/prisma";
+import {
+  sendWhatsAppImage,
+  sendWhatsAppText,
+  uploadWhatsAppMedia,
+} from "@/lib/server/whatsapp/meta-client";
+import { maskWaId } from "@/lib/server/whatsapp/meta-webhook";
+import type { FoodCouponKeyword } from "@/lib/coupons/keyword";
+
+const NO_COUPON = "No Career Uttsav food coupon is issued for this number.";
+
+type StoredCoupon = {
+  mealType: "LUNCH" | "SNACKS";
+  token: string;
+  recipientName: string;
+  designation: string | null;
+  institution: string;
+};
+
+export type FoodCouponRetrieveDeps = {
+  findCoupon: (mobileLast10: string, meal: FoodCouponKeyword) => Promise<StoredCoupon | null>;
+  render: typeof renderFoodCouponPng;
+  upload: (png: Buffer, filename: string) => Promise<{ ok: true; mediaId: string } | { ok: false }>;
+  sendImage: (to: string, mediaId: string) => Promise<void>;
+  sendText: (to: string, text: string) => Promise<void>;
+};
+
+const prismaRetrieveDeps: FoodCouponRetrieveDeps = {
+  async findCoupon(mobileLast10, meal) {
+    const recipient = await prisma.couponRecipient.findUnique({
+      where: { eventId_mobileLast10: { eventId: CURRENT_EVENT_ID, mobileLast10 } },
+      include: { coupons: true },
+    });
+    const coupon = recipient?.coupons.find(
+      (row) => row.mealType === (meal === "lunch" ? "LUNCH" : "SNACKS")
+    );
+    if (!recipient || !coupon) return null;
+    return {
+      mealType: coupon.mealType,
+      token: coupon.token,
+      recipientName: recipient.recipientName,
+      designation: recipient.designation,
+      institution: recipient.institution,
+    };
+  },
+  render: renderFoodCouponPng,
+  async upload(png, filename) {
+    const uploaded = await uploadWhatsAppMedia({
+      mimeType: "image/png",
+      filename,
+      contentBase64: png.toString("base64"),
+    });
+    return uploaded.success ? { ok: true, mediaId: uploaded.mediaId } : { ok: false };
+  },
+  async sendImage(to, mediaId) {
+    await sendWhatsAppImage({ to, mediaId });
+  },
+  async sendText(to, text) {
+    await sendWhatsAppText({ to, text });
+  },
+};
+
+export async function replyToFoodCouponKeyword(
+  input: {
+    waId: string;
+    meal: FoodCouponKeyword;
+  },
+  deps: FoodCouponRetrieveDeps = prismaRetrieveDeps
+): Promise<void> {
+  const mobileLast10 = phoneLast10FromWaId(input.waId);
+  const coupon = mobileLast10 ? await deps.findCoupon(mobileLast10, input.meal) : null;
+  if (!coupon) {
+    await deps.sendText(input.waId, NO_COUPON);
+    return;
+  }
+  const png = await deps.render({
+    meal: coupon.mealType,
+    recipientName: coupon.recipientName,
+    designation: coupon.designation,
+    institution: coupon.institution,
+    token: coupon.token,
+  });
+  const uploaded = await deps.upload(png, `${input.meal}-coupon.png`);
+  if (!uploaded.ok) {
+    console.error("[food-coupon] retrieval upload failed", {
+      meal: input.meal,
+      sender: maskWaId(input.waId),
+    });
+    await deps.sendText(input.waId, "The food coupon could not be sent just now. Please try again.");
+    return;
+  }
+  await deps.sendImage(input.waId, uploaded.mediaId);
+}

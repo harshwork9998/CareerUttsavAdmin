@@ -53,6 +53,15 @@ vi.mock("@/lib/server/whatsapp/whatsapp-registration-completion", () => ({
   completeWhatsAppRegistrationForConversation: vi.fn(),
 }));
 
+const replyToFoodCouponKeyword = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/server/coupons/retrieve", () => ({
+  replyToFoodCouponKeyword: (...args: unknown[]) => replyToFoodCouponKeyword(...args),
+}));
+
+vi.mock("@/lib/server/coupons/delivery-webhook", () => ({
+  applyCouponDeliveryStatus: vi.fn(async () => false),
+}));
+
 import { processVerifiedWhatsAppWebhook } from "@/lib/server/whatsapp/whatsapp-webhook-processor";
 import { completeWhatsAppRegistrationForConversation } from "@/lib/server/whatsapp/whatsapp-registration-completion";
 import { getRegistrationForApi } from "@/lib/server/registration-service";
@@ -122,6 +131,7 @@ describe("whatsapp webhook processor", () => {
       day1Date: null,
       day2Date: null,
     });
+    replyToFoodCouponKeyword.mockResolvedValue(undefined);
     vi.mocked(getRegistrationForApi).mockResolvedValue(null);
     processTurnMock.mockResolvedValue({
       conversation: {
@@ -227,6 +237,27 @@ describe("whatsapp webhook processor", () => {
       )
     ).toBe(true);
     infoSpy.mockRestore();
+  });
+
+  it("returns a food coupon without starting registration", async () => {
+    await processVerifiedWhatsAppWebhook(buildTextWebhook("wamid.lunch", "  Lunch  "));
+    expect(replyToFoodCouponKeyword).toHaveBeenCalledWith({
+      waId: "919876543210",
+      meal: "lunch",
+    });
+    expect(processTurnMock).not.toHaveBeenCalled();
+    expect(saveConversationMock).not.toHaveBeenCalled();
+  });
+
+  it("leaves lunch to an in-progress registration step", async () => {
+    loadConversationMock.mockResolvedValue({
+      conversation: baseConversation,
+      previousActivityAt: null,
+      lastInboundAt: null,
+    });
+    await processVerifiedWhatsAppWebhook(buildTextWebhook("wamid.lunch-name", "lunch"));
+    expect(replyToFoodCouponKeyword).not.toHaveBeenCalled();
+    expect(processTurnMock).toHaveBeenCalledOnce();
   });
 
   it("processes a text message through the conversation engine", async () => {

@@ -1,0 +1,59 @@
+import { NextResponse } from "next/server";
+
+import { requireAdminUser } from "@/lib/server/admin-auth";
+import { employeeIssuanceByMobile, listUniversityCouponCards } from "@/lib/server/coupons/directory";
+import { createCouponEmployee, listCouponEmployees } from "@/lib/server/coupons/employee-store";
+
+export const dynamic = "force-dynamic";
+
+export async function GET(request: Request) {
+  const auth = await requireAdminUser();
+  if (auth instanceof NextResponse) return auth;
+  const search = new URL(request.url).searchParams.get("q") ?? "";
+  const [employees, everyone, issuanceByMobile, directory] = await Promise.all([
+    listCouponEmployees(search),
+    listCouponEmployees(""),
+    employeeIssuanceByMobile(),
+    listUniversityCouponCards(),
+  ]);
+  const employeeCounts = new Map<string, number>();
+  for (const employee of everyone) {
+    employeeCounts.set(employee.mobileLast10, (employeeCounts.get(employee.mobileLast10) ?? 0) + 1);
+  }
+  const representativeCounts = new Map<string, number>();
+  for (const card of directory.cards) {
+    for (const row of card.representatives) {
+      if (!row.mobileLast10) continue;
+      representativeCounts.set(
+        row.mobileLast10,
+        (representativeCounts.get(row.mobileLast10) ?? 0) + 1
+      );
+    }
+  }
+  return NextResponse.json({
+    employees: employees.map((employee) => ({
+      ...employee,
+      issuance: issuanceByMobile.get(employee.mobileLast10) ?? null,
+      sharedMobile:
+        (employeeCounts.get(employee.mobileLast10) ?? 0) +
+          (representativeCounts.get(employee.mobileLast10) ?? 0) >
+        1,
+    })),
+  });
+}
+
+export async function POST(request: Request) {
+  const auth = await requireAdminUser();
+  if (auth instanceof NextResponse) return auth;
+  const body = (await request.json()) as {
+    name?: string;
+    designation?: string;
+    institution?: string;
+    mobileNumber?: string;
+  };
+  const result = await createCouponEmployee(body);
+  if (!result.ok) {
+    return NextResponse.json({ error: result.error }, { status: result.status });
+  }
+  return NextResponse.json({ employee: result.employee }, { status: 201 });
+}

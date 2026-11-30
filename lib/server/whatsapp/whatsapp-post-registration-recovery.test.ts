@@ -22,9 +22,15 @@ vi.mock("@/lib/server/prisma", () => ({
     whatsAppPostRegistrationTrigger: {
       count: (...args: unknown[]) => triggerCountMock(...args),
     },
+    registration: {
+      findUnique: vi.fn(async () => ({
+        registeredAt: new Date("2026-10-22T12:00:00.000Z"),
+      })),
+    },
   },
 }));
 
+import { prisma } from "@/lib/server/prisma";
 import {
   POST_REGISTRATION_GROWTH_RECOVERY_LOOKBACK_MS,
   recoverMissingPostRegistrationGrowthSchedules,
@@ -87,6 +93,25 @@ describe("post-registration growth schedule recovery", () => {
       waId: "919876543210",
       completedAt: ENTRY_PASS_AT,
     });
+  });
+
+  it("does not recover a new registration from a previous entry-pass timestamp", async () => {
+    vi.mocked(prisma.registration.findUnique).mockResolvedValueOnce({
+      registeredAt: new Date("2026-11-30T07:00:00.000Z"),
+    } as never);
+    findManyMock.mockResolvedValue([
+      {
+        waId: "919876543210",
+        completedRegistrationId: "reg-002",
+        postRegistrationEntryPassDeliveredAt: new Date("2026-11-25T11:42:21.534Z"),
+      },
+    ]);
+    const result = await recoverMissingPostRegistrationGrowthSchedules(
+      new Date("2026-11-30T07:17:21.576Z")
+    );
+    expect(result.recovered).toBe(0);
+    expect(result.skipped).toBe(1);
+    expect(scheduleMock).not.toHaveBeenCalled();
   });
 
   it("skips registrations that already have growth triggers (no duplicate scheduling)", async () => {

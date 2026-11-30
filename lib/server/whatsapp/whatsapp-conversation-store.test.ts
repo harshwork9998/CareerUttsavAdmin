@@ -278,6 +278,7 @@ describe("whatsapp conversation store expiry", () => {
         status: "CANCELLED",
         currentStep: "CANCELLED",
         completedRegistrationId: null,
+        postRegistrationEntryPassDeliveredAt: null,
         studentName: null,
         email: null,
         selectedSeminarIds: [],

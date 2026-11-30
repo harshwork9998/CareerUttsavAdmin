@@ -25,6 +25,22 @@ const activeUser: User = {
   roleId: ROLE_ID_BY_NAME.user,
 };
 
+const gateOperator: User = {
+  ...activeSuperuser,
+  id: "usr-gate",
+  email: "gate@careeruttsav.in",
+  role: "gate_operator",
+  roleId: ROLE_ID_BY_NAME.gate_operator,
+};
+
+const foodOperator: User = {
+  ...activeSuperuser,
+  id: "usr-food",
+  email: "food@careeruttsav.in",
+  role: "food_operator",
+  roleId: ROLE_ID_BY_NAME.food_operator,
+};
+
 const sampleRegistration = {
   id: "reg-001",
   registrationNumber: "CU-2026-0001",
@@ -247,6 +263,8 @@ describe("P0-01 API authorization", () => {
     vi.mocked(findAdminUserById).mockImplementation(async (id) => {
       if (id === activeSuperuser.id) return activeSuperuser;
       if (id === activeUser.id) return activeUser;
+      if (id === gateOperator.id) return gateOperator;
+      if (id === foodOperator.id) return foodOperator;
       return null;
     });
     vi.mocked(listRegistrationsForApi).mockResolvedValue([sampleRegistration]);
@@ -371,6 +389,56 @@ describe("P0-01 API authorization", () => {
       );
       expect(response.status).toBe(200);
       expect(checkInRegistrationForApi).toHaveBeenCalledOnce();
+    });
+
+    it("POST /api/registrations/check-in allows a gate operator and rejects a food operator", async () => {
+      vi.mocked(checkInRegistrationForApi).mockClear();
+      vi.mocked(checkInRegistrationForApi).mockResolvedValue({
+        ok: true,
+        data: {
+          id: "reg-001",
+          registrationNumber: "CU-BLR-2026-00042",
+          studentName: "Test Student",
+          status: "Checked In",
+          eventId: "evt-001",
+          eventTitle: "Event",
+          alreadyCheckedIn: false,
+          checkInTime: "2026-12-19T03:30:00.000Z",
+          attendanceDate: "2026-12-19",
+        },
+      });
+      adminCookie(gateOperator.id);
+      const allowed = await registrationCheckInPost(
+        new Request("http://localhost/api/registrations/check-in", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ eventId: "evt-001", qrPayload: "reg-issued" }),
+        })
+      );
+      expect(allowed.status).toBe(200);
+
+      adminCookie(foodOperator.id);
+      const denied = await registrationCheckInPost(
+        new Request("http://localhost/api/registrations/check-in", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ eventId: "evt-001", qrPayload: "reg-issued" }),
+        })
+      );
+      expect(denied.status).toBe(403);
+      expect(checkInRegistrationForApi).toHaveBeenCalledOnce();
+    });
+
+    it("GET /api/registrations rejects gate and food operators", async () => {
+      vi.mocked(listRegistrationsForApi).mockClear();
+      adminCookie(gateOperator.id);
+      const gateResponse = await registrationsGet();
+      expect(gateResponse.status).toBe(403);
+
+      adminCookie(foodOperator.id);
+      const foodResponse = await registrationsGet();
+      expect(foodResponse.status).toBe(403);
+      expect(listRegistrationsForApi).not.toHaveBeenCalled();
     });
 
     it("POST /api/registrations without Admin session passes isAdminRequest false", async () => {

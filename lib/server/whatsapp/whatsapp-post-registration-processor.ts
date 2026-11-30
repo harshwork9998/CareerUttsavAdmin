@@ -9,7 +9,9 @@ import { recoverMissingPostRegistrationGrowthSchedules } from "@/lib/server/what
 import {
   cancelPostRegistrationGrowthTrigger,
   claimPostRegistrationGrowthTrigger,
+  renewPostRegistrationGrowthClaim,
   listDuePostRegistrationGrowthTriggers,
+  rescheduleOverdueGrowthSequences,
   loadWhatsAppConversationLastInboundAt,
   markPostRegistrationGrowthTriggerSent,
   postRegistrationGrowthDispatchBlockReason,
@@ -129,6 +131,12 @@ async function processTrigger(
       return;
     }
 
+    const ownedAt = await renewPostRegistrationGrowthClaim(trigger.id, now, new Date());
+    if (!ownedAt) {
+      result.skipped += 1;
+      return;
+    }
+
     const action = buildPostRegistrationGrowthAction({
       kind: trigger.kind,
       studentName: conversation?.studentName ?? null,
@@ -144,7 +152,7 @@ async function processTrigger(
       return;
     }
 
-    await markPostRegistrationGrowthTriggerSent(trigger.id, now);
+    await markPostRegistrationGrowthTriggerSent(trigger.id, now, ownedAt);
     if (trigger.kind === "INSTAGRAM") result.sentInstagram += 1;
     else if (trigger.kind === "CHANNEL_INVITE") result.sentChannelInvite += 1;
     else if (trigger.kind === "PARENT_INVITE") result.sentParentInvite += 1;
@@ -157,6 +165,7 @@ export async function processPostRegistrationGrowthTriggers(
 ): Promise<PostRegistrationGrowthProcessorResult> {
   const result = emptyResult();
   const recovery = await recoverMissingPostRegistrationGrowthSchedules(now);
+  await rescheduleOverdueGrowthSequences(now);
   result.recoveryExamined = recovery.examined;
   result.recoveryRecovered = recovery.recovered;
   result.recoveryFailed = recovery.failed;

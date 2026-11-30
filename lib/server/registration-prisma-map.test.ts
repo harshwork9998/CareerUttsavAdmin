@@ -67,6 +67,7 @@ function baseRecord(
         seminarTitle: "Engineering Pathways",
       },
     ],
+    attendances: [],
     ...overrides,
   };
 }

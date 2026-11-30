@@ -15,6 +15,8 @@ export type RegistrationCheckInView = {
   phoneMasked?: string;
   status: RegistrationStatus;
   checkInTime?: string;
+  /** IST calendar date (YYYY-MM-DD) of this scan's attendance row. */
+  attendanceDate?: string;
   eventId: string;
   eventTitle: string;
   alreadyCheckedIn: boolean;
@@ -23,7 +25,8 @@ export type RegistrationCheckInView = {
 export type RegistrationCheckInErrorCode =
   | "invalid_request"
   | "invalid_registration"
-  | "event_mismatch";
+  | "event_mismatch"
+  | "forbidden";
 
 export type RegistrationCheckInServiceResult =
   | { ok: true; data: RegistrationCheckInView }

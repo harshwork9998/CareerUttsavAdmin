@@ -13,20 +13,25 @@ export const NAV_ITEMS = [
   { title: "Registrations", href: "/registrations", icon: "Users" },
   { title: "Campaigns", href: "/campaigns", icon: "Megaphone" },
   { title: "Partners", href: "/partners", icon: "Handshake" },
+  { title: "Coupons", href: "/coupons", icon: "Ticket" },
   { title: "Seminars", href: "/seminars", icon: "Mic2" },
   { title: "Users", href: "/users", icon: "UserCog" },
 ] as const;
 
-export const ROLES = ["user", "superuser"] as const;
+export const ROLES = ["user", "superuser", "gate_operator", "food_operator"] as const;
 
 export const ROLE_ID_BY_NAME: Record<(typeof ROLES)[number], string> = {
   user: "role-user",
   superuser: "role-superuser",
+  gate_operator: "role-gate-operator",
+  food_operator: "role-food-operator",
 };
 
 export const ROLE_LABELS: Record<(typeof ROLES)[number], string> = {
   user: "User",
   superuser: "Superuser",
+  gate_operator: "Gate Operator",
+  food_operator: "Food Operator",
 };
 
 export const REGISTRATION_STATUSES = [

@@ -49,16 +49,35 @@ function sampleRegistration(
 }
 
 describe("resolveCheckInIdentifiers", () => {
-  it("uses trimmed qrPayload as registrationNumber", () => {
+  it("keeps a QR payload separate from a typed registration number", () => {
     expect(
       resolveCheckInIdentifiers({
         eventId: "evt-001",
-        qrPayload: "  CU-BLR-2026-00042 ",
+        qrPayload: "  reg-issued ",
+      })
+    ).toEqual({
+      eventId: "evt-001",
+      qrPayload: "reg-issued",
+    });
+    expect(
+      resolveCheckInIdentifiers({
+        eventId: "evt-001",
+        registrationNumber: " CU-BLR-2026-00042 ",
       })
     ).toEqual({
       eventId: "evt-001",
       registrationNumber: "CU-BLR-2026-00042",
     });
+  });
+
+  it("rejects a check-in from a food operator", async () => {
+    const result = await checkInRegistrationForApi(
+      { eventId: "evt-001", qrPayload: "reg-issued" },
+      { role: "food_operator", id: "usr-food" }
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.status).toBe(403);
+    expect(checkInPrismaRegistration).not.toHaveBeenCalled();
   });
 });
 
@@ -135,5 +154,17 @@ describe("checkInRegistrationForApi (prisma)", () => {
     if (result.ok) {
       expect(result.data.alreadyCheckedIn).toBe(true);
     }
+  });
+
+  it("rejects a food coupon QR before registration lookup", async () => {
+    const result = await checkInRegistrationForApi({
+      eventId: "evt-001",
+      qrPayload: "cu-food-coupon:abcdefghijklmnopqrstuvwxyz012345",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.message).toMatch(/food coupon/i);
+    }
+    expect(checkInPrismaRegistration).not.toHaveBeenCalled();
   });
 });

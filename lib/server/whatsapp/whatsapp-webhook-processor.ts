@@ -1,4 +1,10 @@
 import { applyCampaignDeliveryStatus } from "@/lib/server/whatsapp/campaign-delivery-webhook";
+import { applyCouponDeliveryStatus } from "@/lib/server/coupons/delivery-webhook";
+import {
+  foodCouponKeywordYieldsToRegistration,
+  parseFoodCouponKeyword,
+} from "@/lib/coupons/keyword";
+import { replyToFoodCouponKeyword } from "@/lib/server/coupons/retrieve";
 import { handleInboundOptOutIfNeeded } from "@/lib/server/whatsapp/campaign-opt-out-handler";
 import {
   extractNormalizedWhatsAppMessages,
@@ -18,7 +24,7 @@ import {
   dispatchWhatsAppBotActions,
   registrationEntryPassQrDelivered,
 } from "@/lib/server/whatsapp/whatsapp-bot-dispatcher";
-import { markPostRegistrationEntryPassDelivered } from "@/lib/server/whatsapp/whatsapp-growth-schedule-eligibility";
+import { recordEntryPassAnchorForRegistration } from "@/lib/server/whatsapp/whatsapp-growth-schedule-eligibility";
 import { schedulePostRegistrationGrowthTriggers } from "@/lib/server/whatsapp/whatsapp-post-registration-schedule";
 import { processWhatsAppRegistrationConversationTurnAsync } from "@/lib/server/whatsapp/whatsapp-registration-duplicate-flow";
 import {
@@ -119,6 +125,16 @@ async function processInboundUserMessageSerialized(
 
   const sessionExpired = await deleteExpiredWhatsAppConversation(waId);
   const existingConversation = turnContext.conversation;
+  const keyword =
+    message.type === "text" ? parseFoodCouponKeyword(message.textBody) : null;
+  if (
+    keyword &&
+    !foodCouponKeywordYieldsToRegistration(sessionExpired ? null : existingConversation)
+  ) {
+    await replyToFoodCouponKeyword({ waId, meal: keyword });
+    await markWhatsAppInboundMessageProcessed(message.messageId);
+    return;
+  }
   const previousActivityAt = turnContext.previousActivityAt;
   const [seminarOptions, eventArtworkSeminarOptions, seminarDayCatalog] =
     await Promise.all([
@@ -199,8 +215,11 @@ async function processInboundUserMessageSerialized(
     registrationCompletion.conversation &&
     registrationEntryPassQrDelivered(dispatchSummary, actions)
   ) {
-    const entryPassDeliveredAt = new Date();
-    await markPostRegistrationEntryPassDelivered(waId, entryPassDeliveredAt);
+    const entryPassDeliveredAt = await recordEntryPassAnchorForRegistration({
+      waId,
+      registrationId: registrationCompletion.registrationId,
+      deliveredAt: new Date(),
+    });
     try {
       await schedulePostRegistrationGrowthTriggers({
         waId,
@@ -248,6 +267,12 @@ export async function processVerifiedWhatsAppWebhook(rawBody: string): Promise<v
     void applyCampaignDeliveryStatus(status).catch((error: unknown) => {
       console.warn(
         "[whatsapp-campaign] delivery update failed",
+        error instanceof Error ? error.message : "unknown"
+      );
+    });
+    void applyCouponDeliveryStatus(status).catch((error: unknown) => {
+      console.warn(
+        "[food-coupon] delivery update failed",
         error instanceof Error ? error.message : "unknown"
       );
     });

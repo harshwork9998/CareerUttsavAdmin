@@ -5,6 +5,14 @@ export function normalizeCheckInQrPayload(raw: string): string {
   return raw.trim();
 }
 
+/** Ignore the same QR until a different code is seen (continuous gate camera). */
+export function shouldIgnoreHeldQrPayload(
+  lastPayload: string | null,
+  payload: string
+): boolean {
+  return lastPayload !== null && lastPayload === payload;
+}
+
 export function shouldIgnoreDuplicatePayload(
   lastPayload: string | null,
   lastProcessedAt: number | null,

@@ -11,6 +11,7 @@ import {
 import { canonicalizeClassLabel } from "@/lib/registration-validation";
 import { registrationSourceLabel } from "@/lib/registration-source";
 import { registrationSourceSearchText } from "@/lib/registration-attempt";
+import { eventDayAttendance } from "@/lib/registration-attendance";
 import { formatDateTime } from "@/lib/utils";
 import { StatusChip } from "@/components/shared";
 import type { ColumnDef } from "@/components/shared";
@@ -89,6 +90,41 @@ const sourceColumn: ColumnDef<Registration, unknown> = {
         ? registrationSourceLabel(row.original.source)
         : "—"}
     </span>
+  ),
+};
+
+function AttendanceDayCell({ present }: { present: boolean }) {
+  if (!present) {
+    return <span className="text-sm text-muted-foreground">—</span>;
+  }
+  return (
+    <span className="inline-flex items-center whitespace-nowrap rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-semibold text-emerald-800">
+      Present
+    </span>
+  );
+}
+
+const attendanceDay1Column: ColumnDef<Registration, unknown> = {
+  id: "attendanceDay1",
+  header: "Day 1 — 19 December 2026",
+  accessorFn: (row) =>
+    eventDayAttendance(row.attendanceDates ?? []).day1 ? "Present" : "",
+  cell: ({ row }) => (
+    <AttendanceDayCell
+      present={eventDayAttendance(row.original.attendanceDates ?? []).day1}
+    />
+  ),
+};
+
+const attendanceDay2Column: ColumnDef<Registration, unknown> = {
+  id: "attendanceDay2",
+  header: "Day 2 — 20 December 2026",
+  accessorFn: (row) =>
+    eventDayAttendance(row.attendanceDates ?? []).day2 ? "Present" : "",
+  cell: ({ row }) => (
+    <AttendanceDayCell
+      present={eventDayAttendance(row.original.attendanceDates ?? []).day2}
+    />
   ),
 };
 
@@ -226,6 +262,8 @@ export function buildRegistrationColumns(
         ),
       },
       statusColumn,
+      attendanceDay1Column,
+      attendanceDay2Column,
     ];
   }
 

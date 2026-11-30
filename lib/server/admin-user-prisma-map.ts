@@ -41,11 +41,15 @@ const STATUS_TO_PRISMA: Record<UserStatus, PrismaAdminUserStatus> = {
 const ROLE_TO_API: Record<PrismaAdminRole, RoleName> = {
   user: "user",
   superuser: "superuser",
+  gate_operator: "gate_operator",
+  food_operator: "food_operator",
 };
 
 const ROLE_TO_PRISMA: Record<RoleName, PrismaAdminRole> = {
   user: "user",
   superuser: "superuser",
+  gate_operator: "gate_operator",
+  food_operator: "food_operator",
 };
 
 export function mapPrismaAdminUserStatusToApi(

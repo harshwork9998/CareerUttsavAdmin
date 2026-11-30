@@ -1,5 +1,9 @@
 import { prisma } from "@/lib/server/prisma";
-import type { PostRegistrationGrowthKind } from "@/lib/server/whatsapp/whatsapp-post-registration-messages";
+import {
+  planOverdueGrowthDueAtUpdates,
+  WHATSAPP_GROWTH_ORDINARY_POLL_SLACK_MS,
+  type PostRegistrationGrowthKind,
+} from "@/lib/server/whatsapp/whatsapp-post-registration-messages";
 
 export const WHATSAPP_POST_REGISTRATION_CLAIM_LEASE_MS = 60 * 1000;
 
@@ -45,6 +49,41 @@ export async function insertPostRegistrationGrowthTriggers(
     })),
     skipDuplicates: true,
   });
+}
+
+/** Persist spacing for overdue sequences so a restart does not send them together. */
+export async function rescheduleOverdueGrowthSequences(now: Date): Promise<number> {
+  const due = await listDuePostRegistrationGrowthTriggers(now);
+  const registrationIds = [...new Set(due.map((row) => row.registrationId))];
+  if (registrationIds.length === 0) return 0;
+
+  const rows = await prisma.whatsAppPostRegistrationTrigger.findMany({
+    where: { registrationId: { in: registrationIds } },
+  });
+  const updates = planOverdueGrowthDueAtUpdates(
+    rows.map((row) => ({
+      id: row.id,
+      registrationId: row.registrationId,
+      kind: row.kind,
+      status: row.status,
+      dueAt: row.dueAt,
+      sentAt: row.sentAt,
+    })),
+    now,
+    WHATSAPP_GROWTH_ORDINARY_POLL_SLACK_MS
+  );
+  let changed = 0;
+  for (const update of updates) {
+    const result = await prisma.whatsAppPostRegistrationTrigger.updateMany({
+      where: {
+        id: update.id,
+        status: { in: ["PENDING", "CLAIMED"] },
+      },
+      data: { dueAt: update.dueAt },
+    });
+    changed += result.count;
+  }
+  return changed;
 }
 
 export async function listDuePostRegistrationGrowthTriggers(
@@ -100,12 +139,25 @@ export async function claimPostRegistrationGrowthTrigger(
   return claimed.count === 1;
 }
 
+export async function renewPostRegistrationGrowthClaim(
+  id: string,
+  claimedAt: Date,
+  now: Date
+): Promise<Date | null> {
+  const renewed = await prisma.whatsAppPostRegistrationTrigger.updateMany({
+    where: { id, status: "CLAIMED", claimedAt },
+    data: { claimedAt: now },
+  });
+  return renewed.count === 1 ? now : null;
+}
+
 export async function markPostRegistrationGrowthTriggerSent(
   id: string,
-  now: Date
+  now: Date,
+  claimedAt: Date
 ): Promise<void> {
   await prisma.whatsAppPostRegistrationTrigger.updateMany({
-    where: { id, status: "CLAIMED" },
+    where: { id, status: "CLAIMED", claimedAt },
     data: {
       status: "SENT",
       sentAt: now,

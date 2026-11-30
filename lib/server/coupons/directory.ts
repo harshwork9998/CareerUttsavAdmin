@@ -1,0 +1,130 @@
+import type { CouponIssuanceView, CouponRedemptionView } from "@/lib/coupons/representatives";
+import { universityCardsFromPartners } from "@/lib/coupons/representatives";
+import { CURRENT_EVENT_ID } from "@/lib/current-events";
+import { attendanceDateKey, istCalendarDate } from "@/lib/registration-attendance";
+import { prisma } from "@/lib/server/prisma";
+
+type CouponRow = {
+  mealType: string;
+  deliveryStatus: string;
+  dispatchKind: string | null;
+  redemptions: {
+    redeemedOn: Date;
+    redeemedAt: Date;
+    operator: { name: string } | null;
+  }[];
+};
+
+function issuanceFromCoupons(
+  recipientName: string,
+  designation: string | null,
+  institution: string,
+  coupons: CouponRow[],
+  today: string
+): CouponIssuanceView {
+  const lunch = coupons.find((coupon) => coupon.mealType === "LUNCH");
+  const snacks = coupons.find((coupon) => coupon.mealType === "SNACKS");
+  const status = (value: string | undefined): CouponIssuanceView["lunchStatus"] =>
+    value === "SENDING" ||
+    value === "ACCEPTED" ||
+    value === "DELIVERED" ||
+    value === "FAILED" ||
+    value === "SENT"
+      ? value
+      : "NOT_SENT";
+  const redemptions: CouponRedemptionView[] = coupons.flatMap((coupon) =>
+    coupon.mealType === "LUNCH" || coupon.mealType === "SNACKS"
+      ? coupon.redemptions.map((redemption) => ({
+          meal: coupon.mealType as "LUNCH" | "SNACKS",
+          redemptionDate: attendanceDateKey(redemption.redeemedOn),
+          redeemedAt: redemption.redeemedAt.toISOString(),
+          operatorName: redemption.operator?.name ?? "Unknown operator",
+        }))
+      : []
+  );
+  redemptions.sort((a, b) => (a.redeemedAt < b.redeemedAt ? 1 : -1));
+  return {
+    recipientName,
+    designation,
+    institution,
+    lunchStatus: status(lunch?.deliveryStatus),
+    snacksStatus: status(snacks?.deliveryStatus),
+    lunchDispatch: lunch?.dispatchKind ?? null,
+    snacksDispatch: snacks?.dispatchKind ?? null,
+    lunchRedeemedToday: redemptions.some(
+      (row) => row.meal === "LUNCH" && row.redemptionDate === today
+    ),
+    snacksRedeemedToday: redemptions.some(
+      (row) => row.meal === "SNACKS" && row.redemptionDate === today
+    ),
+    redemptions,
+  };
+}
+
+const couponInclude = {
+  select: {
+    mealType: true,
+    deliveryStatus: true,
+    dispatchKind: true,
+    redemptions: {
+      select: {
+        redeemedOn: true,
+        redeemedAt: true,
+        operator: { select: { name: true } },
+      },
+      orderBy: { redeemedAt: "desc" as const },
+    },
+  },
+};
+
+export async function listUniversityCouponCards(eventId = CURRENT_EVENT_ID) {
+  const [partners, recipients, employees] = await Promise.all([
+    prisma.partner.findMany({
+      select: { id: true, name: true, portalRepresentatives: true },
+      orderBy: { name: "asc" },
+    }),
+    prisma.couponRecipient.findMany({
+      where: { eventId },
+      include: { coupons: couponInclude },
+    }),
+    prisma.couponEmployee.findMany({
+      where: { eventId },
+      select: { mobileLast10: true },
+    }),
+  ]);
+  const issuanceByMobile = new Map<string, CouponIssuanceView>();
+  for (const recipient of recipients) {
+    issuanceByMobile.set(
+      recipient.mobileLast10,
+      issuanceFromCoupons(
+        recipient.recipientName,
+        recipient.designation,
+        recipient.institution,
+        recipient.coupons,
+        istCalendarDate(new Date())
+      )
+    );
+  }
+  return universityCardsFromPartners(partners, issuanceByMobile, eventId, employees);
+}
+
+export async function employeeIssuanceByMobile(eventId = CURRENT_EVENT_ID) {
+  const recipients = await prisma.couponRecipient.findMany({
+    where: { eventId },
+    include: { coupons: couponInclude },
+  });
+  const issuanceByMobile = new Map<string, CouponIssuanceView>();
+  for (const recipient of recipients) {
+    issuanceByMobile.set(
+      recipient.mobileLast10,
+      issuanceFromCoupons(
+        recipient.recipientName,
+        recipient.designation,
+        recipient.institution,
+        recipient.coupons,
+        istCalendarDate(new Date())
+      )
+    );
+  }
+  return issuanceByMobile;
+}

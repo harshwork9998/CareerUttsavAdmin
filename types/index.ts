@@ -159,6 +159,8 @@ interface RegistrationBase {
   updatedAt: string;
   amount?: number;
   checkInTime?: string;
+  /** IST calendar dates (YYYY-MM-DD) with a recorded attendance row. */
+  attendanceDates?: string[];
 }
 
 /** Student fair registration — seminar picks, class, stream, etc. */

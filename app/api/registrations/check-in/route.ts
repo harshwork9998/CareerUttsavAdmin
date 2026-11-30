@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { requireAdminUser } from "@/lib/server/admin-auth";
+import { requireRegistrationCheckInUser } from "@/lib/server/admin-auth";
 import { checkInRegistrationForApi } from "@/lib/server/registration-check-in";
 import type { RegistrationCheckInPayload } from "@/lib/server/registration-check-in-types";
 
@@ -11,11 +11,14 @@ const NO_STORE_HEADERS = {
 };
 
 export async function POST(request: Request) {
-  const auth = await requireAdminUser();
+  const auth = await requireRegistrationCheckInUser();
   if (auth instanceof NextResponse) return auth;
 
   const body = (await request.json()) as RegistrationCheckInPayload;
-  const result = await checkInRegistrationForApi(body);
+  const result = await checkInRegistrationForApi(body, {
+    id: auth.user.id,
+    role: auth.user.role,
+  });
 
   if (!result.ok) {
     return NextResponse.json(

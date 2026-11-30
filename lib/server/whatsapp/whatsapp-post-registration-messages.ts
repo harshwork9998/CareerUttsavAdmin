@@ -53,6 +53,121 @@ export type PostRegistrationGrowthKind =
   | "PARENT_INVITE"
   | "FRIEND_INVITE";
 
+/** Matches the growth worker poll. Shorter lateness must not move a future due time. */
+export const WHATSAPP_GROWTH_ORDINARY_POLL_SLACK_MS = 5 * 1000;
+
+export const WHATSAPP_GROWTH_KIND_ORDER: readonly PostRegistrationGrowthKind[] = [
+  "INSTAGRAM",
+  "CHANNEL_INVITE",
+  "PARENT_INVITE",
+  "FRIEND_INVITE",
+];
+
+const GROWTH_DELAY_FROM_ANCHOR_MS: Record<PostRegistrationGrowthKind, number> = {
+  INSTAGRAM: WHATSAPP_POST_REGISTRATION_INSTAGRAM_DELAY_MS,
+  CHANNEL_INVITE: WHATSAPP_POST_REGISTRATION_CHANNEL_DELAY_MS,
+  PARENT_INVITE: WHATSAPP_POST_REGISTRATION_PARENT_DELAY_MS,
+  FRIEND_INVITE: WHATSAPP_POST_REGISTRATION_FRIEND_DELAY_MS,
+};
+
+/** Original gap between two growth kinds, including when a kind in between is cancelled. */
+export function growthIntervalBetween(
+  earlier: PostRegistrationGrowthKind,
+  later: PostRegistrationGrowthKind
+): number {
+  return (
+    GROWTH_DELAY_FROM_ANCHOR_MS[later] - GROWTH_DELAY_FROM_ANCHOR_MS[earlier]
+  );
+}
+
+export type GrowthDueAtPlanningRow = {
+  id: string;
+  registrationId: string;
+  kind: PostRegistrationGrowthKind;
+  status: "PENDING" | "CLAIMED" | "SENT" | "CANCELLED";
+  dueAt: Date;
+  sentAt: Date | null;
+};
+
+/**
+ * When several growth messages are already overdue, keep their original gaps
+ * instead of sending them in one poll. Future due times are left alone unless
+ * they would break that gap by more than an ordinary poll delay.
+ */
+export function planOverdueGrowthDueAtUpdates(
+  triggers: readonly GrowthDueAtPlanningRow[],
+  now: Date,
+  ordinaryPollSlackMs: number
+): Array<{ id: string; dueAt: Date }> {
+  const groups = new Map<string, GrowthDueAtPlanningRow[]>();
+  for (const row of triggers) {
+    const group = groups.get(row.registrationId) ?? [];
+    group.push(row);
+    groups.set(row.registrationId, group);
+  }
+  return [...groups.values()].flatMap((group) =>
+    planOverdueGrowthDueAtUpdatesForRegistration(group, now, ordinaryPollSlackMs)
+  );
+}
+
+function planOverdueGrowthDueAtUpdatesForRegistration(
+  triggers: readonly GrowthDueAtPlanningRow[],
+  now: Date,
+  ordinaryPollSlackMs: number
+): Array<{ id: string; dueAt: Date }> {
+  const byKind = new Map(triggers.map((row) => [row.kind, row]));
+  const live = WHATSAPP_GROWTH_KIND_ORDER.map((kind) => byKind.get(kind)).filter(
+    (row): row is GrowthDueAtPlanningRow =>
+      Boolean(row) && row!.status !== "CANCELLED"
+  );
+  const updates: Array<{ id: string; dueAt: Date }> = [];
+  let anchor: Date | null = null;
+
+  for (let index = 0; index < live.length; index += 1) {
+    const row = live[index]!;
+    if (row.status === "SENT") {
+      anchor = row.sentAt ?? row.dueAt;
+      continue;
+    }
+
+    if (anchor == null) {
+      anchor = row.dueAt.getTime() <= now.getTime() ? now : row.dueAt;
+      continue;
+    }
+
+    const previous = live
+      .slice(0, index)
+      .reverse()
+      .find((candidate) => candidate.status !== "CANCELLED");
+    if (!previous) {
+      anchor = row.dueAt.getTime() <= now.getTime() ? now : row.dueAt;
+      continue;
+    }
+
+    const earliest: Date = new Date(
+      anchor.getTime() + growthIntervalBetween(previous.kind, row.kind)
+    );
+    const overdue = row.dueAt.getTime() <= now.getTime();
+    if (overdue && earliest.getTime() > now.getTime()) {
+      updates.push({ id: row.id, dueAt: earliest });
+      anchor = earliest;
+      continue;
+    }
+    if (overdue) {
+      anchor = now;
+      continue;
+    }
+    if (earliest.getTime() - row.dueAt.getTime() > ordinaryPollSlackMs) {
+      updates.push({ id: row.id, dueAt: earliest });
+      anchor = earliest;
+      continue;
+    }
+    anchor = row.dueAt;
+  }
+
+  return updates;
+}
+
 export function postRegistrationGrowthDueAt(
   completedAt: Date
 ): Record<PostRegistrationGrowthKind, Date> {

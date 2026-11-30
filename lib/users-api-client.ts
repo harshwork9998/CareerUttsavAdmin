@@ -1,4 +1,4 @@
-import type { User } from "@/types";
+import type { RoleName, User } from "@/types";
 
 async function parseJson<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -55,7 +55,7 @@ export type ReviewUserApiResponse = {
 
 export async function reviewUserApi(
   id: string,
-  payload: { action: "approve" | "reject"; role?: "user" | "superuser" }
+  payload: { action: "approve" | "reject"; role?: RoleName }
 ): Promise<ReviewUserApiResponse> {
   const res = await fetch(`/api/users/${id}/review`, {
     method: "POST",

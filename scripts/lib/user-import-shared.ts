@@ -4,7 +4,12 @@ import { hashAdminPassword } from "@/lib/admin-password";
 import type { UserAuthRecord } from "@/lib/server/users-persistence";
 import type { RoleName, User, UserStatus } from "@/types";
 
-const KNOWN_ROLES: RoleName[] = ["user", "superuser"];
+const KNOWN_ROLES: RoleName[] = [
+  "user",
+  "superuser",
+  "gate_operator",
+  "food_operator",
+];
 const KNOWN_STATUSES: UserStatus[] = [
   "Active",
   "Inactive",

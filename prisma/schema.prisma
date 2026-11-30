@@ -236,6 +236,7 @@ model Registration {
 
   event                 Event                              @relation(fields: [eventId], references: [id], onDelete: Restrict)
   registrationSeminars  RegistrationSeminar[]
+  attendances           RegistrationAttendance[]
   whatsAppConversation  WhatsAppRegistrationConversation?
   registrationAttempts  RegistrationAttempt[]
 
@@ -251,6 +252,23 @@ model Registration {
   @@index([eventId, ambassadorPhoneLast10])
   @@index([legacyCategoryPhoneDuplicateGroupId])
   @@map("registrations")
+}
+
+/// One successful gate check-in per registration per Asia/Kolkata calendar date.
+model RegistrationAttendance {
+  id             String   @id
+  registrationId String
+  /// IST calendar date, stored as a date (not a device timestamp).
+  attendanceDate DateTime @db.Date
+  checkedInAt    DateTime
+  operatorId     String?
+
+  registration Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  operator     AdminUser?   @relation(fields: [operatorId], references: [id], onDelete: SetNull)
+
+  @@unique([registrationId, attendanceDate])
+  @@index([attendanceDate])
+  @@map("registration_attendances")
 }
 
 /// Per event/category/phone cap on concurrent duplicate rows (default 1; legacy pairs may be 2).
@@ -559,6 +577,22 @@ enum AdminUserStatus {
 enum AdminRole {
   user
   superuser
+  gate_operator
+  food_operator
+}
+
+enum CouponMealType {
+  LUNCH
+  SNACKS
+}
+
+enum CouponDeliveryStatus {
+  NOT_SENT
+  SENDING
+  ACCEPTED
+  DELIVERED
+  FAILED
+  SENT
 }
 
 model AdminUser {
@@ -579,6 +613,8 @@ model AdminUser {
   updatedAt           DateTime
   passwordResetTokens AdminPasswordResetToken[]
   relationshipSpoc    Spoc?                   @relation(fields: [relationshipSpocId], references: [id], onDelete: SetNull)
+  registrationAttendances  RegistrationAttendance[]
+  couponRedemptions        CouponRedemption[]
   whatsAppCampaigns        WhatsAppCampaign[]
   whatsAppCampaignsDeleted WhatsAppCampaign[] @relation("WhatsAppCampaignDeletedBy")
 
@@ -846,5 +882,75 @@ model WhatsAppSuppression {
 
   @@index([waId])
   @@map("whatsapp_suppressions")
+}
+
+// ─── Food coupons (one lunch + one snacks coupon per mobile) ────────────────
+
+model CouponEmployee {
+  id           String   @id
+  eventId      String
+  name         String
+  designation  String
+  institution  String
+  mobileNumber String
+  mobileLast10 String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([eventId, mobileLast10])
+  @@index([eventId])
+  @@map("coupon_employees")
+}
+
+model CouponRecipient {
+  id               String   @id
+  eventId          String
+  mobileLast10     String
+  recipientName    String
+  designation      String?
+  institution      String
+  sourceKind       String
+  sourcePartnerId  String?
+  sourceEmployeeId String?
+  issuedAt         DateTime @default(now())
+  coupons          Coupon[]
+
+  @@unique([eventId, mobileLast10])
+  @@map("coupon_recipients")
+}
+
+model Coupon {
+  id             String               @id
+  recipientId    String
+  recipient      CouponRecipient      @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  mealType       CouponMealType
+  token          String               @unique
+  deliveryStatus CouponDeliveryStatus @default(NOT_SENT)
+  metaMessageId  String?              @unique
+  dispatchKind   String?
+  sendClaimedAt  DateTime?
+  acceptedAt     DateTime?
+  deliveredAt    DateTime?
+  failedAt       DateTime?
+  lastError      String?
+  issuedAt       DateTime             @default(now())
+  redemptions    CouponRedemption[]
+
+  @@unique([recipientId, mealType])
+  @@map("coupons")
+}
+
+model CouponRedemption {
+  id         String    @id
+  couponId   String
+  coupon     Coupon    @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  redeemedOn DateTime  @db.Date
+  redeemedAt DateTime
+  operatorId String?
+  operator   AdminUser? @relation(fields: [operatorId], references: [id], onDelete: SetNull)
+
+  @@unique([couponId, redeemedOn])
+  @@index([redeemedOn])
+  @@map("coupon_redemptions")
 }
 

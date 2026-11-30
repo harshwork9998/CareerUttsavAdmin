@@ -3,6 +3,7 @@ import {
   RegistrationStatus as PrismaRegistrationStatus,
   type PaymentStatus as PrismaPaymentStatus,
 } from "@/lib/generated/prisma/client";
+import { attendanceDateKey } from "@/lib/registration-attendance";
 import { isRegistrationSource } from "@/lib/registration-source";
 import type {
   PartnerRegistrationEntry,
@@ -15,7 +16,10 @@ import type {
 } from "@/types";
 
 export type PrismaRegistrationRecord = Prisma.RegistrationGetPayload<{
-  include: { registrationSeminars: { orderBy: { id: "asc" } } };
+  include: {
+    registrationSeminars: { orderBy: { id: "asc" } };
+    attendances: { select: { attendanceDate: true } };
+  };
 }>;
 
 function optionalString(value: string | null | undefined): string | undefined {
@@ -60,6 +64,9 @@ function mapBaseFields(record: PrismaRegistrationRecord) {
     registeredAt: record.registeredAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
     checkInTime: record.checkInTime?.toISOString(),
+    attendanceDates: record.attendances.map((row) =>
+      attendanceDateKey(row.attendanceDate)
+    ),
   };
 }
 

@@ -75,6 +75,7 @@ type StoredTrigger = {
 const rows: StoredTrigger[] = [];
 let conversationRecord: Record<string, unknown> | null = null;
 let growthRegistrationExists = true;
+let growthRegisteredAt = new Date("2026-10-22T12:00:00.000Z");
 const dispatchMock = vi.fn();
 const isPhoneSuppressedMock = vi.fn();
 let lastInboundAtMock: Date | null = new Date("2026-10-22T12:00:00.000Z");
@@ -125,9 +126,19 @@ vi.mock("@/lib/server/prisma", () => ({
       findMany: async ({
         where,
       }: {
-        where: { dueAt: { lte: Date } };
+        where: {
+          dueAt?: { lte: Date };
+          registrationId?: { in: string[] } | string;
+          id?: string;
+          status?: { in: TriggerStatus[] };
+        };
       }) => {
-        const now = where.dueAt.lte;
+        if (where.registrationId && typeof where.registrationId === "object" && "in" in where.registrationId) {
+          const ids = new Set(where.registrationId.in);
+          return rows.filter((row) => ids.has(row.registrationId));
+        }
+        const now = where.dueAt?.lte;
+        if (!now) return rows;
         const leaseBefore = new Date(
           now.getTime() - WHATSAPP_POST_REGISTRATION_CLAIM_LEASE_MS
         );
@@ -144,17 +155,46 @@ vi.mock("@/lib/server/prisma", () => ({
         where,
         data,
       }: {
-        where: { id: string };
+        where: { id?: string; registrationId?: string; status?: { in: TriggerStatus[] } };
         data: {
           status?: TriggerStatus;
+          dueAt?: Date;
           claimedAt?: Date | null;
           sentAt?: Date | null;
           lastError?: string | null;
           attemptCount?: { increment: number };
         };
       }) => {
+        if (where.registrationId && data.status === "CANCELLED") {
+          const allowed = new Set(where.status?.in ?? ["PENDING", "CLAIMED"]);
+          let count = 0;
+          for (const item of rows) {
+            if (item.registrationId !== where.registrationId) continue;
+            if (!allowed.has(item.status)) continue;
+            item.status = "CANCELLED";
+            item.claimedAt = null;
+            item.lastError = data.lastError ?? null;
+            count += 1;
+          }
+          return { count };
+        }
         const row = rows.find((item) => item.id === where.id);
-        if (!row || !data.status) return { count: 0 };
+        if (!row) return { count: 0 };
+        if (data.dueAt instanceof Date && !data.status) {
+          if (row.status !== "PENDING" && row.status !== "CLAIMED") return { count: 0 };
+          row.dueAt = data.dueAt;
+          return { count: 1 };
+        }
+        if (!data.status && data.claimedAt instanceof Date) {
+          const expected = (where as { claimedAt?: Date }).claimedAt;
+          if (row.status !== "CLAIMED") return { count: 0 };
+          if (expected instanceof Date && row.claimedAt?.getTime() !== expected.getTime()) {
+            return { count: 0 };
+          }
+          row.claimedAt = data.claimedAt;
+          return { count: 1 };
+        }
+        if (!data.status) return { count: 0 };
         const now = data.claimedAt instanceof Date ? data.claimedAt : new Date();
         const leaseBefore = new Date(
           now.getTime() - WHATSAPP_POST_REGISTRATION_CLAIM_LEASE_MS
@@ -174,7 +214,11 @@ vi.mock("@/lib/server/prisma", () => ({
           return { count: 1 };
         }
         if (data.status === "SENT") {
+          const expected = (where as { claimedAt?: Date }).claimedAt;
           if (row.status !== "CLAIMED") return { count: 0 };
+          if (expected instanceof Date && row.claimedAt?.getTime() !== expected.getTime()) {
+            return { count: 0 };
+          }
           row.status = "SENT";
           row.sentAt = data.sentAt ?? now;
           row.claimedAt = null;
@@ -206,7 +250,9 @@ vi.mock("@/lib/server/prisma", () => ({
     },
     registration: {
       findUnique: async ({ where }: { where: { id: string } }) =>
-        growthRegistrationExists ? { id: where.id } : null,
+        growthRegistrationExists
+          ? { id: where.id, registeredAt: growthRegisteredAt }
+          : null,
     },
     whatsAppRegistrationConversation: {
       findUnique: async ({
@@ -234,6 +280,7 @@ vi.mock("@/lib/server/whatsapp/whatsapp-bot-dispatcher", () => ({
 
 import { schedulePostRegistrationGrowthTriggers } from "@/lib/server/whatsapp/whatsapp-post-registration-schedule";
 import { processPostRegistrationGrowthTriggers } from "@/lib/server/whatsapp/whatsapp-post-registration-processor";
+import { cancelPendingPostRegistrationGrowthForRegistration } from "@/lib/server/whatsapp/whatsapp-post-registration-store";
 import { dispatchWhatsAppBotActionToMeta } from "@/lib/server/whatsapp/meta-action-mapper";
 
 const completedAt = new Date("2026-10-22T12:00:00.000Z");
@@ -287,6 +334,7 @@ describe("post-registration growth", () => {
   beforeEach(() => {
     process.env.WHATSAPP_EVENT_VENUE_OPERATOR_CONFIRMED = "true";
     growthRegistrationExists = true;
+    growthRegisteredAt = new Date("2026-10-22T12:00:00.000Z");
     rows.splice(0, rows.length);
     conversationRecord = null;
     conversationFindManyMock.mockResolvedValue([]);
@@ -381,6 +429,237 @@ describe("post-registration growth", () => {
     expect(rows.filter((row) => row.kind === "INSTAGRAM" && row.status === "SENT")).toHaveLength(1);
   });
 
+  it("spaces a fully overdue sequence and keeps that spacing on the next poll", async () => {
+    await scheduleCompleted();
+    const burstAt = new Date(completedAt.getTime() + 4 * 60 * 60 * 1000);
+    const first = await processPostRegistrationGrowthTriggers(burstAt);
+    expect(first.sentInstagram).toBe(1);
+    expect(first.sentChannelInvite).toBe(0);
+    expect(first.sentParentInvite).toBe(0);
+    expect(first.sentFriendInvite).toBe(0);
+    const channel = rows.find((row) => row.kind === "CHANNEL_INVITE");
+    const parent = rows.find((row) => row.kind === "PARENT_INVITE");
+    const friend = rows.find((row) => row.kind === "FRIEND_INVITE");
+    expect(channel?.dueAt.getTime()).toBe(burstAt.getTime() + (30 * 60 * 1000 - 10_000));
+    expect(parent?.dueAt.getTime()).toBe((channel?.dueAt.getTime() ?? 0) + 30 * 60 * 1000);
+    expect(friend?.dueAt.getTime()).toBe((parent?.dueAt.getTime() ?? 0) + 2 * 60 * 60 * 1000);
+    expect(rows.find((row) => row.kind === "INSTAGRAM")?.status).toBe("SENT");
+
+    const persisted = rows.map((row) => ({
+      id: row.id,
+      dueAt: row.dueAt.getTime(),
+      status: row.status,
+    }));
+    const second = await processPostRegistrationGrowthTriggers(burstAt);
+    expect(second.sentInstagram).toBe(0);
+    expect(second.sentChannelInvite).toBe(0);
+    expect(dispatchMock).toHaveBeenCalledTimes(1);
+    expect(
+      rows.map((row) => ({ id: row.id, dueAt: row.dueAt.getTime(), status: row.status }))
+    ).toEqual(persisted);
+  });
+
+  it("spaces the unsent remainder after earlier invites were already sent", async () => {
+    await scheduleCompleted();
+    const instagram = rows.find((row) => row.kind === "INSTAGRAM");
+    const channel = rows.find((row) => row.kind === "CHANNEL_INVITE");
+    const parent = rows.find((row) => row.kind === "PARENT_INVITE");
+    const friend = rows.find((row) => row.kind === "FRIEND_INVITE");
+    if (!instagram || !channel || !parent || !friend) throw new Error("missing triggers");
+    const channelSentAt = new Date(completedAt.getTime() + 30 * 60 * 1000);
+    instagram.status = "SENT";
+    instagram.sentAt = new Date(completedAt.getTime() + 10_000);
+    channel.status = "SENT";
+    channel.sentAt = channelSentAt;
+    const now = new Date(channelSentAt.getTime() + 3 * 60 * 60 * 1000);
+    const first = await processPostRegistrationGrowthTriggers(now);
+    expect(first.sentParentInvite).toBe(1);
+    expect(first.sentFriendInvite).toBe(0);
+    expect(friend.dueAt.getTime()).toBe(now.getTime() + 2 * 60 * 60 * 1000);
+    expect(friend.status).toBe("PENDING");
+    expect(instagram.status).toBe("SENT");
+    expect(channel.status).toBe("SENT");
+    const second = await processPostRegistrationGrowthTriggers(now);
+    expect(second.sentFriendInvite).toBe(0);
+    expect(friend.dueAt.getTime()).toBe(now.getTime() + 2 * 60 * 60 * 1000);
+  });
+
+  it("holds the parent invite for 30 minutes after a sent channel invite", async () => {
+    await scheduleCompleted();
+    const instagram = rows.find((row) => row.kind === "INSTAGRAM");
+    const channel = rows.find((row) => row.kind === "CHANNEL_INVITE");
+    const parent = rows.find((row) => row.kind === "PARENT_INVITE");
+    const channelSentAt = new Date(completedAt.getTime() + 30 * 60 * 1000);
+    if (!instagram || !channel || !parent) throw new Error("missing triggers");
+    instagram.status = "SENT";
+    instagram.sentAt = new Date(completedAt.getTime() + 10_000);
+    channel.status = "SENT";
+    channel.sentAt = channelSentAt;
+    parent.dueAt = new Date(channelSentAt.getTime() - 1000);
+    const now = new Date(channelSentAt.getTime() + 10 * 60 * 1000);
+    const result = await processPostRegistrationGrowthTriggers(now);
+    expect(result.sentParentInvite).toBe(0);
+    expect(parent.dueAt.getTime()).toBe(channelSentAt.getTime() + 30 * 60 * 1000);
+    expect(instagram.status).toBe("SENT");
+    expect(channel.status).toBe("SENT");
+  });
+
+  it("does not move a future channel invite for an ordinary poll delay", async () => {
+    await scheduleCompleted();
+    const channel = rows.find((row) => row.kind === "CHANNEL_INVITE");
+    const originalDue = channel?.dueAt.getTime();
+    await processPostRegistrationGrowthTriggers(
+      new Date(completedAt.getTime() + 14_000)
+    );
+    expect(rows.find((row) => row.kind === "INSTAGRAM")?.status).toBe("SENT");
+    expect(channel?.dueAt.getTime()).toBe(originalDue);
+  });
+
+  it("does not recreate or resend historical SENT triggers", async () => {
+    await scheduleCompleted();
+    const sentAt = new Date("2026-11-30T07:17:21.045Z");
+    for (const row of rows) {
+      row.status = "SENT";
+      row.sentAt = sentAt;
+    }
+    const dueSnapshot = rows.map((row) => row.dueAt.getTime());
+    const result = await processPostRegistrationGrowthTriggers(
+      new Date("2026-11-30T07:17:21.576Z")
+    );
+    expect(result.checked).toBe(0);
+    expect(dispatchMock).not.toHaveBeenCalled();
+    expect(rows).toHaveLength(4);
+    expect(rows.every((row) => row.status === "SENT" && row.sentAt?.getTime() === sentAt.getTime())).toBe(
+      true
+    );
+    expect(rows.map((row) => row.dueAt.getTime())).toEqual(dueSnapshot);
+    await scheduleCompleted();
+    expect(rows).toHaveLength(4);
+  });
+
+  it("schedules a new registration from its own completion time", async () => {
+    await scheduleCompleted();
+    for (const row of rows) {
+      row.status = "SENT";
+      row.sentAt = new Date("2026-11-25T12:00:00.000Z");
+    }
+    const freshCompletedAt = new Date("2026-11-30T07:17:21.576Z");
+    const scheduled = await schedulePostRegistrationGrowthTriggers({
+      waId: "919876543210",
+      registrationId: "reg-002",
+      completedAt: freshCompletedAt,
+      conversation: completedConversation({ completedRegistrationId: "reg-002" }),
+    });
+    expect(scheduled.scheduled).toBe(true);
+    const fresh = rows.filter((row) => row.registrationId === "reg-002");
+    expect(fresh).toHaveLength(4);
+    expect(fresh.find((row) => row.kind === "INSTAGRAM")?.dueAt.getTime()).toBe(
+      freshCompletedAt.getTime() + 10_000
+    );
+    expect(fresh.find((row) => row.kind === "CHANNEL_INVITE")?.dueAt.getTime()).toBe(
+      freshCompletedAt.getTime() + 30 * 60 * 1000
+    );
+    expect(rows.filter((row) => row.registrationId === "reg-001").every((row) => row.status === "SENT")).toBe(
+      true
+    );
+  });
+
+  it("recovers a missing schedule from this registration's entry-pass time", async () => {
+    rememberConversation(completedConversation());
+    conversationFindManyMock.mockResolvedValue([
+      {
+        waId: "919876543210",
+        completedRegistrationId: "reg-001",
+        postRegistrationEntryPassDeliveredAt: completedAt,
+      },
+    ]);
+    const result = await processPostRegistrationGrowthTriggers(
+      new Date(completedAt.getTime() + 5_000)
+    );
+    expect(result.recoveryRecovered).toBe(1);
+    expect(rows.find((row) => row.kind === "INSTAGRAM")?.dueAt.getTime()).toBe(
+      completedAt.getTime() + 10_000
+    );
+    expect(rows.find((row) => row.kind === "CHANNEL_INVITE")?.dueAt.getTime()).toBe(
+      completedAt.getTime() + 30 * 60 * 1000
+    );
+    expect(result.checked).toBe(0);
+    expect(dispatchMock).not.toHaveBeenCalled();
+  });
+
+  it("does not recover triggers from an entry-pass time older than the registration", async () => {
+    rememberConversation(completedConversation());
+    growthRegisteredAt = new Date("2026-11-30T07:00:00.000Z");
+    conversationFindManyMock.mockResolvedValue([
+      {
+        waId: "919876543210",
+        completedRegistrationId: "reg-001",
+        postRegistrationEntryPassDeliveredAt: new Date("2026-11-25T11:42:21.534Z"),
+      },
+    ]);
+    const result = await processPostRegistrationGrowthTriggers(
+      new Date("2026-11-30T07:17:21.576Z")
+    );
+    expect(result.recoveryRecovered).toBe(0);
+    expect(rows).toHaveLength(0);
+    expect(dispatchMock).not.toHaveBeenCalled();
+  });
+
+  it("cancels an overdue channel invite outside the messaging window without sending later invites", async () => {
+    await scheduleCompleted();
+    const instagram = rows.find((row) => row.kind === "INSTAGRAM");
+    if (!instagram) throw new Error("missing instagram trigger");
+    instagram.status = "SENT";
+    instagram.sentAt = new Date(completedAt.getTime() + 10_000);
+    lastInboundAtMock = new Date(completedAt.getTime() - 25 * 60 * 60 * 1000);
+    const now = new Date(completedAt.getTime() + 4 * 60 * 60 * 1000);
+    const result = await processPostRegistrationGrowthTriggers(now);
+    expect(result.sentChannelInvite).toBe(0);
+    expect(result.sentParentInvite).toBe(0);
+    expect(result.sentFriendInvite).toBe(0);
+    expect(rows.find((row) => row.kind === "CHANNEL_INVITE")?.status).toBe("CANCELLED");
+    expect(rows.find((row) => row.kind === "CHANNEL_INVITE")?.lastError).toBe(
+      "customer_service_window_closed"
+    );
+    expect(rows.find((row) => row.kind === "PARENT_INVITE")?.status).toBe("PENDING");
+    expect(rows.find((row) => row.kind === "FRIEND_INVITE")?.status).toBe("PENDING");
+  });
+
+  it("cancels pending triggers when the registration is deleted and leaves SENT rows", async () => {
+    await scheduleCompleted();
+    const instagram = rows.find((row) => row.kind === "INSTAGRAM");
+    if (!instagram) throw new Error("missing instagram trigger");
+    instagram.status = "SENT";
+    instagram.sentAt = new Date(completedAt.getTime() + 10_000);
+    const cancelled = await cancelPendingPostRegistrationGrowthForRegistration("reg-001");
+    expect(cancelled).toBe(3);
+    expect(instagram.status).toBe("SENT");
+    expect(
+      rows
+        .filter((row) => row.kind !== "INSTAGRAM")
+        .every((row) => row.status === "CANCELLED" && row.lastError === "registration_deleted")
+    ).toBe(true);
+  });
+
+  it("lets only one of two workers send the next overdue invite", async () => {
+    await scheduleCompleted();
+    const burstAt = new Date(completedAt.getTime() + 4 * 60 * 60 * 1000);
+    await Promise.all([
+      processPostRegistrationGrowthTriggers(burstAt),
+      processPostRegistrationGrowthTriggers(burstAt),
+    ]);
+    expect(
+      dispatchMock.mock.calls.filter(
+        (call) => call[1]?.[0]?.url === WHATSAPP_INSTAGRAM_PROFILE_URL
+      )
+    ).toHaveLength(1);
+    expect(rows.filter((row) => row.kind === "INSTAGRAM" && row.status === "SENT")).toHaveLength(1);
+    expect(rows.find((row) => row.kind === "CHANNEL_INVITE")?.status).toBe("PENDING");
+    expect(rows.find((row) => row.kind === "CHANNEL_INVITE")?.dueAt.getTime()).toBeGreaterThan(
+      burstAt.getTime()
+    );
+  });
+
   it("sends the channel invite once after 30 minutes", async () => {
     await scheduleCompleted();
     await processPostRegistrationGrowthTriggers(
@@ -436,6 +715,13 @@ describe("post-registration growth", () => {
 
   it("sends the parent invite once with an editable share link", async () => {
     await scheduleCompleted();
+    await processPostRegistrationGrowthTriggers(
+      new Date(completedAt.getTime() + WHATSAPP_POST_REGISTRATION_INSTAGRAM_DELAY_MS)
+    );
+    await processPostRegistrationGrowthTriggers(
+      new Date(completedAt.getTime() + WHATSAPP_POST_REGISTRATION_CHANNEL_DELAY_MS)
+    );
+    dispatchMock.mockClear();
     const result = await processPostRegistrationGrowthTriggers(
       new Date(completedAt.getTime() + WHATSAPP_POST_REGISTRATION_PARENT_DELAY_MS)
     );
@@ -474,6 +760,15 @@ describe("post-registration growth", () => {
 
   it("sends the friend invite once to the homepage registration destination", async () => {
     await scheduleCompleted();
+    await processPostRegistrationGrowthTriggers(
+      new Date(completedAt.getTime() + WHATSAPP_POST_REGISTRATION_INSTAGRAM_DELAY_MS)
+    );
+    await processPostRegistrationGrowthTriggers(
+      new Date(completedAt.getTime() + WHATSAPP_POST_REGISTRATION_CHANNEL_DELAY_MS)
+    );
+    await processPostRegistrationGrowthTriggers(
+      new Date(completedAt.getTime() + WHATSAPP_POST_REGISTRATION_PARENT_DELAY_MS)
+    );
     await processPostRegistrationGrowthTriggers(
       new Date(completedAt.getTime() + WHATSAPP_POST_REGISTRATION_FRIEND_DELAY_MS)
     );
@@ -516,10 +811,12 @@ describe("post-registration growth", () => {
       new Date(completedAt.getTime() + WHATSAPP_POST_REGISTRATION_PARENT_DELAY_MS)
     );
     expect(first.failed).toBe(1);
-    expect(first.sentParentInvite).toBe(1);
+    expect(first.sentParentInvite).toBe(0);
+    expect(first.sentChannelInvite).toBe(0);
     expect(rows.find((row) => row.kind === "INSTAGRAM")?.status).toBe("PENDING");
-    expect(rows.find((row) => row.kind === "PARENT_INVITE")?.status).toBe("SENT");
+    expect(rows.find((row) => row.kind === "PARENT_INVITE")?.status).toBe("PENDING");
     expect(rows.find((row) => row.kind === "FRIEND_INVITE")?.status).toBe("PENDING");
+    expect(rows.find((row) => row.kind === "CHANNEL_INVITE")?.status).toBe("PENDING");
 
     dispatchMock.mockResolvedValue({
       dispatched: 1,

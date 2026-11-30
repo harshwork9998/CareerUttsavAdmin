@@ -1,0 +1,30 @@
+import { NextResponse } from "next/server";
+
+import { requireAdminUser } from "@/lib/server/admin-auth";
+import { importCouponEmployees } from "@/lib/server/coupons/employee-store";
+
+export const dynamic = "force-dynamic";
+
+export async function POST(request: Request) {
+  const auth = await requireAdminUser();
+  if (auth instanceof NextResponse) return auth;
+  const form = await request.formData();
+  const file = form.get("file");
+  if (!(file instanceof File)) {
+    return NextResponse.json({ error: "Choose an Excel or CSV file" }, { status: 400 });
+  }
+  const name = file.name.toLowerCase();
+  if (!name.endsWith(".xlsx") && !name.endsWith(".csv")) {
+    return NextResponse.json(
+      { error: "Upload an Excel (.xlsx) or CSV file" },
+      { status: 400 }
+    );
+  }
+  const buffer = Buffer.from(await file.arrayBuffer());
+  const result = await importCouponEmployees(buffer);
+  return NextResponse.json({
+    savedCount: result.saved.length,
+    saved: result.saved,
+    rejected: result.rejected,
+  });
+}

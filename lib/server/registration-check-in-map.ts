@@ -31,7 +31,8 @@ function phoneForCheckIn(registration: Registration): string | undefined {
 
 export function registrationToCheckInView(
   registration: Registration,
-  alreadyCheckedIn: boolean
+  alreadyCheckedIn: boolean,
+  attendance?: { attendanceDate: string; checkedInAt: string }
 ): RegistrationCheckInView {
   return {
     id: registration.id,
@@ -39,8 +40,9 @@ export function registrationToCheckInView(
     studentName: getRegistrationDisplayName(registration),
     classLabel: classLabelForCheckIn(registration),
     phoneMasked: maskPhoneForCheckIn(phoneForCheckIn(registration)),
-    status: registration.status,
-    checkInTime: registration.checkInTime,
+    status: alreadyCheckedIn ? registration.status : "Checked In",
+    checkInTime: attendance?.checkedInAt ?? registration.checkInTime,
+    attendanceDate: attendance?.attendanceDate,
     eventId: registration.eventId,
     eventTitle: registration.eventTitle,
     alreadyCheckedIn,

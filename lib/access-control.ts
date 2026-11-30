@@ -3,10 +3,11 @@ import type { RoleName, User } from "@/types";
 
 export type NavItem = (typeof NAV_ITEMS)[number];
 
-/** Routes a normal user can access (registrations, partners, seminars). */
+/** Routes a normal user can access (registrations, partners, coupons, seminars). */
 export const USER_ALLOWED_HREFS = [
   "/registrations",
   "/partners",
+  "/coupons",
   "/seminars",
 ] as const;
 
@@ -17,10 +18,27 @@ const SUPERUSER_HREFS = NAV_ITEMS.map((item) => item.href);
 export const ROUTES_BY_ROLE: Record<RoleName, readonly string[]> = {
   superuser: SUPERUSER_HREFS,
   user: USER_ALLOWED_HREFS,
+  gate_operator: [],
+  food_operator: [],
 };
 
+export function isAdminPortalRole(role: RoleName): boolean {
+  return role === "user" || role === "superuser";
+}
+
+export function canCheckInRegistrations(role: RoleName): boolean {
+  return role === "user" || role === "superuser" || role === "gate_operator";
+}
+
+export function canRedeemFoodCoupons(role: RoleName): boolean {
+  return role === "user" || role === "superuser" || role === "food_operator";
+}
+
 export function getDefaultRouteForRole(role: RoleName): string {
-  return role === "superuser" ? "/dashboard" : "/registrations";
+  if (role === "superuser") return "/dashboard";
+  if (role === "gate_operator") return "/gate";
+  if (role === "food_operator") return "/food";
+  return "/registrations";
 }
 
 export function getNavItemsForRole(role: RoleName): NavItem[] {
@@ -34,6 +52,15 @@ export function getNavItemsForRole(role: RoleName): NavItem[] {
 }
 
 export function canAccessRoute(role: RoleName, pathname: string): boolean {
+  if (pathname === "/gate" || pathname.startsWith("/gate/")) {
+    return canCheckInRegistrations(role);
+  }
+  if (pathname === "/food" || pathname.startsWith("/food/")) {
+    return canRedeemFoodCoupons(role);
+  }
+  if (role === "gate_operator" || role === "food_operator") {
+    return false;
+  }
   if (pathname === CAMPAIGN_SUPERUSER_ONLY || pathname.startsWith(`${CAMPAIGN_SUPERUSER_ONLY}/`)) {
     return role === "superuser";
   }

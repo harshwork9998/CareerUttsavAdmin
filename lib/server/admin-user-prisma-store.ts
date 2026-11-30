@@ -5,6 +5,7 @@ import { hashAdminPassword, verifyAdminPassword } from "@/lib/admin-password";
 import { AdminUserError } from "@/lib/server/admin-user-errors";
 import {
   mapApiAdminRoleToPrisma,
+  mapPrismaAdminRoleToApi,
   mapApiAdminUserStatusToPrisma,
   mapPrismaAdminUserToApi,
   type PrismaAdminUserRecord,
@@ -227,6 +228,9 @@ export async function updatePrismaAdminUser(
   if (scalarPatch.role !== undefined) {
     data.role = mapApiAdminRoleToPrisma(scalarPatch.role);
     data.roleId = ROLE_ID_BY_NAME[scalarPatch.role];
+    if (mapPrismaAdminRoleToApi(existing.role) !== scalarPatch.role) {
+      data.authVersion = { increment: 1 };
+    }
   }
   if (patch.relationshipSpocId !== undefined) {
     const nextSpocId = patch.relationshipSpocId?.trim() || null;

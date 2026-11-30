@@ -84,11 +84,12 @@ export type SendWhatsAppLocationInput = {
 };
 
 export type WhatsAppTemplateComponentParameter =
-  | { type: "text"; text: string }
+  | { type: "text"; text: string; parameter_name?: string }
   | {
       type: "document";
       document: { id: string; filename?: string };
-    };
+    }
+  | { type: "image"; image: { id: string } };
 
 export type WhatsAppTemplateComponent = {
   type: "body" | "header" | "button";

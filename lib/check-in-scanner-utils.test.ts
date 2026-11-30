@@ -6,6 +6,7 @@ import {
   eventCheckInStats,
   normalizeCheckInQrPayload,
   shouldIgnoreDuplicatePayload,
+  shouldIgnoreHeldQrPayload,
 } from "@/lib/check-in-scanner-utils";
 
 describe("check-in scanner utils", () => {
@@ -31,6 +32,12 @@ describe("check-in scanner utils", () => {
     expect(
       shouldIgnoreDuplicatePayload("CU-BLR-2026-00001", now, "CU-BLR-2026-00002", now)
     ).toBe(false);
+  });
+
+  it("holds the same camera payload until a different code is seen", () => {
+    expect(shouldIgnoreHeldQrPayload(null, "reg-1")).toBe(false);
+    expect(shouldIgnoreHeldQrPayload("reg-1", "reg-1")).toBe(true);
+    expect(shouldIgnoreHeldQrPayload("reg-1", "reg-2")).toBe(false);
   });
 
   it("counts checked-in registrations by status only", () => {

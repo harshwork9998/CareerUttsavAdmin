@@ -59,6 +59,30 @@ export async function recoverMissingPostRegistrationGrowthSchedules(
       continue;
     }
 
+    const registration = await prisma.registration.findUnique({
+      where: { id: registrationId },
+      select: { registeredAt: true },
+    });
+    if (!registration) {
+      result.skipped += 1;
+      continue;
+    }
+    // A reused WhatsApp thread can still hold the previous registration's
+    // entry-pass time. Never build a new registration's schedule from it.
+    if (
+      entryPassDeliveredAt.getTime() + 5_000 <
+      registration.registeredAt.getTime()
+    ) {
+      result.skipped += 1;
+      console.info("[whatsapp-growth] skipped stale entry-pass anchor", {
+        registrationId,
+        sender: maskWaId(row.waId),
+        entryPassDeliveredAt: entryPassDeliveredAt.toISOString(),
+        registeredAt: registration.registeredAt.toISOString(),
+      });
+      continue;
+    }
+
     const conversation = await loadWhatsAppConversationRecordByWaId(row.waId);
     try {
       const scheduled = await schedulePostRegistrationGrowthTriggers({

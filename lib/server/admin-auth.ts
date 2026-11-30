@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 
-import { isSuperuser, loginBlockedMessage } from "@/lib/access-control";
+import {
+  canCheckInRegistrations,
+  canRedeemFoodCoupons,
+  isAdminPortalRole,
+  isSuperuser,
+  loginBlockedMessage,
+} from "@/lib/access-control";
 import {
   findAdminUserById,
   getAdminUserAuthVersion,
@@ -32,6 +38,35 @@ export async function requireAdminUser(): Promise<
   const user = await getAuthenticatedAdminUser();
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!isAdminPortalRole(user.role)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  return { user };
+}
+
+export async function requireRegistrationCheckInUser(): Promise<
+  { user: User } | NextResponse
+> {
+  const user = await getAuthenticatedAdminUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!canCheckInRegistrations(user.role)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  return { user };
+}
+
+export async function requireFoodRedemptionUser(): Promise<
+  { user: User } | NextResponse
+> {
+  const user = await getAuthenticatedAdminUser();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!canRedeemFoodCoupons(user.role)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   return { user };
 }

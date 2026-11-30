@@ -118,6 +118,7 @@ const clearedWhatsAppConversationForDeletedRegistration = {
   status: "CANCELLED" as const,
   currentStep: "CANCELLED" as const,
   completedRegistrationId: null,
+  postRegistrationEntryPassDeliveredAt: null,
   studentName: null,
   email: null,
   classLabel: null,

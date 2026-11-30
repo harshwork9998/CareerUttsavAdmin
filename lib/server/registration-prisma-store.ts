@@ -1,7 +1,7 @@
-import {
-  Prisma,
+import { Prisma,
   RegistrationStatus as PrismaRegistrationStatus,
 } from "@/lib/generated/prisma/client";
+import { isFoodCouponQrPayload } from "@/lib/coupons/food-coupon";
 import { prisma } from "@/lib/server/prisma";
 import { isStudentRegistration } from "@/lib/registration-kinds";
 import { categoryPhoneLast10 } from "@/lib/registration-category-duplicates";
@@ -22,7 +22,6 @@ import {
   mapApiStatusToPrisma,
   mapPrismaRegistrationToApi,
   mapPrismaRegistrationsToApi,
-  mapPrismaStatusToApi,
   studentNormalizedFields,
   type PrismaRegistrationRecord,
 } from "@/lib/server/registration-prisma-map";
@@ -30,6 +29,10 @@ import type { RegistrationAttributionSnapshot } from "@/lib/lead-attribution/sna
 import type { RegistrationSource } from "@/lib/registration-source";
 import { finalizeRegistrationAttemptsWithClient } from "@/lib/server/registration-attempt-store";
 import type { RegistrationAttemptStep } from "@/lib/registration-attempt";
+import {
+  attendanceDateForStorage,
+  istCalendarDate,
+} from "@/lib/registration-attendance";
 import { generateId } from "@/lib/utils";
 import { checkRegistrationCategoryPhoneDuplicate } from "@/lib/server/registration-category-duplicate-store";
 import { resetWhatsAppConversationsForDeletedRegistration } from "@/lib/server/whatsapp/whatsapp-conversation-store";
@@ -45,6 +48,7 @@ import type {
 
 const registrationInclude = {
   registrationSeminars: { orderBy: { id: "asc" as const } },
+  attendances: { select: { attendanceDate: true } },
 } satisfies Prisma.RegistrationInclude;
 
 async function allocateRegistrationNumber(
@@ -219,71 +223,132 @@ export async function getPrismaRegistrationByNumber(
   return record ? mapPrismaRegistrationToApi(record) : null;
 }
 
+function isAttendanceUniqueConflict(error: unknown): boolean {
+  if (isPrismaUniqueConstraintError(error)) return true;
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code?: unknown }).code === "P2002"
+  );
+}
+
+async function findRegistrationForCheckIn(input: {
+  registrationNumber?: string;
+  registrationId?: string;
+  qrPayload?: string;
+}) {
+  const number = input.registrationNumber?.trim();
+  const id = input.registrationId?.trim();
+  const qr = input.qrPayload?.trim();
+  if (number) {
+    return prisma.registration.findUnique({
+      where: { registrationNumber: number },
+      include: registrationInclude,
+    });
+  }
+  if (id) {
+    return prisma.registration.findUnique({
+      where: { id },
+      include: registrationInclude,
+    });
+  }
+  if (!qr) return null;
+  if (isFoodCouponQrPayload(qr)) return null;
+  const byNumber = await prisma.registration.findUnique({
+    where: { registrationNumber: qr },
+    include: registrationInclude,
+  });
+  if (byNumber) return byNumber;
+  return prisma.registration.findUnique({
+    where: { id: qr },
+    include: registrationInclude,
+  });
+}
+
 export async function checkInPrismaRegistration(input: {
   eventId: string;
   registrationNumber?: string;
   registrationId?: string;
+  qrPayload?: string;
+  operatorId?: string | null;
+  now?: Date;
 }): Promise<
-  | { outcome: "checked_in"; registration: Registration }
-  | { outcome: "already_checked_in"; registration: Registration }
+  | {
+      outcome: "checked_in" | "already_checked_in";
+      registration: Registration;
+      attendanceDate: string;
+      checkedInAt: string;
+    }
   | { outcome: "not_found" }
   | { outcome: "event_mismatch"; registration: Registration }
 > {
-  const number = input.registrationNumber?.trim();
-  const id = input.registrationId?.trim();
-  if (!number && !id) {
-    return { outcome: "not_found" };
-  }
-
-  const record = number
-    ? await prisma.registration.findUnique({
-        where: { registrationNumber: number },
-        include: registrationInclude,
-      })
-    : await prisma.registration.findUnique({
-        where: { id: id! },
-        include: registrationInclude,
-      });
-
+  const record = await findRegistrationForCheckIn(input);
   if (!record) {
     return { outcome: "not_found" };
   }
 
   const registration = mapPrismaRegistrationToApi(record);
-  if (registration.eventId !== input.eventId) {
+  const eventId = input.eventId.trim();
+  if (eventId && registration.eventId !== eventId) {
     return { outcome: "event_mismatch", registration };
   }
 
-  if (registration.status === "Checked In") {
-    return { outcome: "already_checked_in", registration };
+  const now = input.now ?? new Date();
+  const attendanceDate = istCalendarDate(now);
+  const storedDate = attendanceDateForStorage(attendanceDate);
+  const attendanceKey = {
+    registrationId_attendanceDate: {
+      registrationId: record.id,
+      attendanceDate: storedDate,
+    },
+  };
+
+  const existingAttendance = await prisma.registrationAttendance.findUnique({
+    where: attendanceKey,
+  });
+  if (existingAttendance) {
+    return {
+      outcome: "already_checked_in",
+      registration,
+      attendanceDate,
+      checkedInAt: existingAttendance.checkedInAt.toISOString(),
+    };
   }
 
-  const now = new Date();
-  const updated = await prisma.registration.updateMany({
-    where: {
-      id: record.id,
-      status: PrismaRegistrationStatus.Confirmed,
-    },
-    data: {
-      status: PrismaRegistrationStatus.CheckedIn,
-      checkInTime: now,
-      updatedAt: now,
-    },
-  });
-
-  if (updated.count === 0) {
-    const refreshed = await prisma.registration.findUnique({
-      where: { id: record.id },
-      include: registrationInclude,
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.registrationAttendance.create({
+        data: {
+          id: generateId(),
+          registrationId: record.id,
+          attendanceDate: storedDate,
+          checkedInAt: now,
+          operatorId: input.operatorId ?? null,
+        },
+      });
+      await tx.registration.update({
+        where: { id: record.id },
+        data: {
+          status: PrismaRegistrationStatus.CheckedIn,
+          updatedAt: now,
+          ...(record.checkInTime ? {} : { checkInTime: now }),
+        },
+      });
     });
-    if (!refreshed) {
-      return { outcome: "not_found" };
+  } catch (error) {
+    if (!isAttendanceUniqueConflict(error)) {
+      throw error;
     }
-    const reread = mapPrismaRegistrationToApi(refreshed);
-    if (mapPrismaStatusToApi(refreshed.status) === "Checked In") {
-      return { outcome: "already_checked_in", registration: reread };
-    }
-    return { outcome: "already_checked_in", registration: reread };
+    const raced = await prisma.registrationAttendance.findUnique({
+      where: attendanceKey,
+    });
+    return {
+      outcome: "already_checked_in",
+      registration,
+      attendanceDate,
+      checkedInAt: (raced?.checkedInAt ?? now).toISOString(),
+    };
   }
 
   const after = await prisma.registration.findUnique({
@@ -296,6 +361,8 @@ export async function checkInPrismaRegistration(input: {
   return {
     outcome: "checked_in",
     registration: mapPrismaRegistrationToApi(after),
+    attendanceDate,
+    checkedInAt: now.toISOString(),
   };
 }
 

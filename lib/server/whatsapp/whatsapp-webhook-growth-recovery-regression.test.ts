@@ -94,9 +94,16 @@ vi.mock("@/lib/server/whatsapp/whatsapp-growth-schedule-eligibility", async (imp
   return {
     ...actual,
     markPostRegistrationEntryPassDelivered: async (_waId: string, at: Date) => {
-      hoisted.markCalls += 1;
-      hoisted.eligibilityAt = at;
       return actual.markPostRegistrationEntryPassDelivered(_waId, at);
+    },
+    recordEntryPassAnchorForRegistration: async (input: {
+      waId: string;
+      registrationId: string;
+      deliveredAt: Date;
+    }) => {
+      hoisted.markCalls += 1;
+      hoisted.eligibilityAt = input.deliveredAt;
+      return actual.recordEntryPassAnchorForRegistration(input);
     },
   };
 });
@@ -153,6 +160,11 @@ vi.mock("@/lib/server/prisma", () => ({
     },
     whatsAppPostRegistrationTrigger: {
       count: async () => hoisted.triggerCount,
+    },
+    registration: {
+      findUnique: async () => ({
+        registeredAt: hoisted.eligibilityAt ?? new Date(0),
+      }),
     },
   },
 }));

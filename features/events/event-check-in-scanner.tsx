@@ -10,7 +10,9 @@ import {
   eventCheckInStats,
   normalizeCheckInQrPayload,
   shouldIgnoreDuplicatePayload,
+  shouldIgnoreHeldQrPayload,
 } from "@/lib/check-in-scanner-utils";
+import { formatAttendanceDateLabel } from "@/lib/registration-attendance";
 import {
   classifyCheckInError,
   resultFromCheckInView,
@@ -34,6 +36,8 @@ type ScannerPhase = "scanning" | "result";
 
 export interface EventCheckInScannerProps {
   eventId: string;
+  eventTitle?: string;
+  mode?: "admin" | "gate";
 }
 
 function invalidateRegistrationQueries(
@@ -52,9 +56,11 @@ function invalidateRegistrationQueries(
 function ResultCard({
   result,
   onScanNext,
+  showScanNext = true,
 }: {
   result: CheckInScannerResult;
   onScanNext: () => void;
+  showScanNext?: boolean;
 }) {
   const data = result.data;
   const isSuccess = result.kind === "success";
@@ -65,9 +71,11 @@ function ResultCard({
       <div className="rounded-2xl border border-destructive/30 bg-destructive/5 p-5 text-center">
         <p className="text-lg font-semibold text-destructive">Registration Not Found</p>
         <p className="mt-1 text-sm text-muted-foreground">Invalid Registration QR</p>
-        <Button className="mt-4 w-full" size="lg" onClick={onScanNext}>
-          Scan Again
-        </Button>
+        {showScanNext ? (
+          <Button className="mt-4 w-full" size="lg" onClick={onScanNext}>
+            Scan Again
+          </Button>
+        ) : null}
       </div>
     );
   }
@@ -79,9 +87,11 @@ function ResultCard({
         <p className="mt-3 text-lg font-semibold text-foreground">
           This registration belongs to a different event.
         </p>
-        <Button className="mt-4 w-full" size="lg" variant="outline" onClick={onScanNext}>
-          Scan Again
-        </Button>
+        {showScanNext ? (
+          <Button className="mt-4 w-full" size="lg" variant="outline" onClick={onScanNext}>
+            Scan Again
+          </Button>
+        ) : null}
       </div>
     );
   }
@@ -93,9 +103,11 @@ function ResultCard({
         <p className="mt-1 text-sm text-muted-foreground">
           {result.message ?? "Please try again."}
         </p>
-        <Button className="mt-4 w-full" size="lg" onClick={onScanNext}>
-          Scan Again
-        </Button>
+        {showScanNext ? (
+          <Button className="mt-4 w-full" size="lg" onClick={onScanNext}>
+            Scan Again
+          </Button>
+        ) : null}
       </div>
     );
   }
@@ -115,7 +127,7 @@ function ResultCard({
           <AlertTriangle className="h-8 w-8 text-amber-600" />
         )}
         <p className="text-xl font-semibold">
-          {isSuccess ? "Checked In" : "Already Checked In"}
+          {isSuccess ? "Checked In" : "Already checked in today"}
         </p>
       </div>
       {data ? (
@@ -134,6 +146,12 @@ function ResultCard({
               <dd className="text-base">{data.classLabel}</dd>
             </div>
           ) : null}
+          {data.attendanceDate ? (
+            <div>
+              <dt className="text-muted-foreground">Check-in Date</dt>
+              <dd className="text-base">{formatAttendanceDateLabel(data.attendanceDate)}</dd>
+            </div>
+          ) : null}
           {data.checkInTime ? (
             <div>
               <dt className="text-muted-foreground">Check-in Time</dt>
@@ -148,14 +166,22 @@ function ResultCard({
           ) : null}
         </dl>
       ) : null}
-      <Button className="mt-5 w-full" size="lg" onClick={onScanNext}>
-        Scan Next
-      </Button>
+      {showScanNext ? (
+        <Button className="mt-5 w-full" size="lg" onClick={onScanNext}>
+          Scan Next
+        </Button>
+      ) : null}
     </div>
   );
 }
 
-export function EventCheckInScanner({ eventId }: EventCheckInScannerProps) {
+export function EventCheckInScanner({
+  eventId,
+  eventTitle,
+  mode = "admin",
+}: EventCheckInScannerProps) {
+  const isGate = mode === "gate";
+  const scannerElementId = isGate ? "gate-check-in-scanner" : SCANNER_ELEMENT_ID;
   const queryClient = useQueryClient();
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const processingRef = useRef(false);
@@ -166,16 +192,19 @@ export function EventCheckInScanner({ eventId }: EventCheckInScannerProps) {
   const [result, setResult] = useState<CheckInScannerResult | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
   const [manualSearch, setManualSearch] = useState("");
+  const [manualNumber, setManualNumber] = useState("");
   const [cameraError, setCameraError] = useState<string | null>(null);
 
   const eventQuery = useQuery({
     queryKey: ["events", eventId],
     queryFn: () => eventsService.getById(eventId),
+    enabled: !isGate,
   });
 
   const registrationsQuery = useQuery({
     queryKey: ["registrations", "event", eventId],
     queryFn: () => registrationsService.getByEvent(eventId),
+    enabled: !isGate,
   });
 
   const stats = useMemo(
@@ -190,11 +219,11 @@ export function EventCheckInScanner({ eventId }: EventCheckInScannerProps) {
         ...payload,
       }),
     onSuccess: (data: RegistrationCheckInView) => {
-      if (!data.alreadyCheckedIn) {
+      if (!data.alreadyCheckedIn && !isGate) {
         invalidateRegistrationQueries(queryClient, eventId);
       }
       setResult(resultFromCheckInView(data));
-      setPhase("result");
+      if (!isGate) setPhase("result");
     },
     onError: (error: unknown) => {
       const kind = classifyCheckInError(error);
@@ -202,7 +231,7 @@ export function EventCheckInScanner({ eventId }: EventCheckInScannerProps) {
         kind,
         message: error instanceof Error ? error.message : undefined,
       });
-      setPhase("result");
+      if (!isGate) setPhase("result");
     },
   });
 
@@ -225,6 +254,20 @@ export function EventCheckInScanner({ eventId }: EventCheckInScannerProps) {
       const payload = normalizeCheckInQrPayload(raw);
       if (!payload || processingRef.current) return;
 
+      if (isGate) {
+        if (shouldIgnoreHeldQrPayload(lastPayloadRef.current, payload)) return;
+        processingRef.current = true;
+        try {
+          await checkInMutation.mutateAsync({ qrPayload: payload });
+          lastPayloadRef.current = payload;
+        } catch {
+          lastPayloadRef.current = null;
+        } finally {
+          processingRef.current = false;
+        }
+        return;
+      }
+
       if (
         shouldIgnoreDuplicatePayload(
           lastPayloadRef.current,
@@ -240,22 +283,25 @@ export function EventCheckInScanner({ eventId }: EventCheckInScannerProps) {
       lastProcessedAtRef.current = Date.now();
 
       await stopScanner();
-      await checkInMutation.mutateAsync({ qrPayload: payload });
-      processingRef.current = false;
+      try {
+        await checkInMutation.mutateAsync({ qrPayload: payload });
+      } finally {
+        processingRef.current = false;
+      }
     },
-    [checkInMutation, stopScanner]
+    [checkInMutation, isGate, stopScanner]
   );
 
   const startScanner = useCallback(async () => {
     if (phase !== "scanning") return;
     setCameraError(null);
 
-    const element = document.getElementById(SCANNER_ELEMENT_ID);
+    const element = document.getElementById(scannerElementId);
     if (!element) return;
 
     await stopScanner();
 
-    const scanner = new Html5Qrcode(SCANNER_ELEMENT_ID);
+    const scanner = new Html5Qrcode(scannerElementId);
     scannerRef.current = scanner;
 
     const config = {
@@ -280,7 +326,7 @@ export function EventCheckInScanner({ eventId }: EventCheckInScannerProps) {
         await stopScanner();
       }
     }
-  }, [phase, processPayload, stopScanner]);
+  }, [phase, processPayload, scannerElementId, stopScanner]);
 
   useEffect(() => {
     if (phase !== "scanning") return;
@@ -332,14 +378,22 @@ export function EventCheckInScanner({ eventId }: EventCheckInScannerProps) {
   return (
     <div className="mx-auto flex max-w-lg flex-col gap-4 px-4 py-4 pb-8">
       <div className="flex items-center gap-2">
-        <Button variant="ghost" size="icon" asChild className="shrink-0">
-          <Link href={`/events/${eventId}`} aria-label="Back to event">
-            <ArrowLeft className="h-5 w-5" />
-          </Link>
-        </Button>
+        {isGate ? null : (
+          <Button variant="ghost" size="icon" asChild className="shrink-0">
+            <Link href={`/events/${eventId}`} aria-label="Back to event">
+              <ArrowLeft className="h-5 w-5" />
+            </Link>
+          </Button>
+        )}
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold leading-tight">Event Check-in</h1>
-          {eventQuery.isLoading ? (
+          <h1 className="text-xl font-semibold leading-tight">
+            {isGate ? "Gate check-in" : "Event Check-in"}
+          </h1>
+          {isGate ? (
+            <p className="truncate text-sm text-muted-foreground">
+              {eventTitle ?? "Registration scanner"}
+            </p>
+          ) : eventQuery.isLoading ? (
             <Skeleton className="mt-1 h-4 w-48" />
           ) : (
             <p className="truncate text-sm text-muted-foreground">{event?.title}</p>
@@ -347,6 +401,7 @@ export function EventCheckInScanner({ eventId }: EventCheckInScannerProps) {
         </div>
       </div>
 
+      {isGate ? null : (
       <div className="grid grid-cols-3 gap-2 rounded-xl border bg-card p-3 text-center">
         <div>
           <p className="text-2xl font-semibold tabular-nums">{formatNumber(stats.checkedIn)}</p>
@@ -361,14 +416,19 @@ export function EventCheckInScanner({ eventId }: EventCheckInScannerProps) {
           <p className="text-xs text-muted-foreground">Remaining</p>
         </div>
       </div>
+      )}
 
-      {phase === "scanning" ? (
+      {isGate && result ? (
+        <ResultCard result={result} onScanNext={handleScanNext} showScanNext={false} />
+      ) : null}
+
+      {phase === "scanning" || isGate ? (
         <div className="space-y-3">
           <p className="text-center text-sm text-muted-foreground">
             Scan the student&apos;s registration QR
           </p>
           <div
-            id={SCANNER_ELEMENT_ID}
+            id={scannerElementId}
             className="mx-auto w-full overflow-hidden rounded-2xl border bg-black/5 [&_video]:rounded-2xl"
           />
           {cameraError ? (
@@ -382,6 +442,37 @@ export function EventCheckInScanner({ eventId }: EventCheckInScannerProps) {
         <ResultCard result={result} onScanNext={handleScanNext} />
       ) : null}
 
+      {isGate ? (
+        <form
+          className="space-y-3 rounded-xl border bg-muted/30 p-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const number = manualNumber.trim();
+            if (!number || checkInMutation.isPending) return;
+            void checkInMutation
+              .mutateAsync({ registrationNumber: number })
+              .then(() => setManualNumber(""))
+              .catch(() => undefined);
+          }}
+        >
+          <label className="block text-sm font-medium" htmlFor="gate-registration-number">
+            Registration number
+          </label>
+          <Input
+            id="gate-registration-number"
+            placeholder="CU-BLR-2026-00042"
+            value={manualNumber}
+            onChange={(event) => setManualNumber(event.target.value)}
+            className="h-11 font-mono"
+            autoComplete="off"
+          />
+          <Button type="submit" className="w-full" size="lg" disabled={checkInMutation.isPending}>
+            Check in
+          </Button>
+        </form>
+      ) : null}
+
+      {isGate ? null : (
       <div className="rounded-xl border bg-muted/30 p-4">
         <button
           type="button"
@@ -433,6 +524,7 @@ export function EventCheckInScanner({ eventId }: EventCheckInScannerProps) {
           </div>
         ) : null}
       </div>
+      )}
 
       <div className="flex justify-center">
         <QrCode className="h-5 w-5 text-muted-foreground/50" aria-hidden />

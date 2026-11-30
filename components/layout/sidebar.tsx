@@ -12,6 +12,7 @@ import {
   LogOut,
   Megaphone,
   Mic2,
+  Ticket,
   UserCog,
   Users,
   type LucideIcon,
@@ -49,6 +50,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   GraduationCap,
   Handshake,
   Mic2,
+  Ticket,
   UserCog,
 };
 

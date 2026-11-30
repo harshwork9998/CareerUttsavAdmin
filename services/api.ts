@@ -61,6 +61,7 @@ import type {
   Partner,
   Spoc,
   SeminarSessionRoster,
+  RoleName,
   User,
   DashboardData,
   SeminarBroadcastRequest,
@@ -223,7 +224,7 @@ export const usersService = {
     simulate(updateUserApi(id, data)),
   review: (
     id: string,
-    payload: { action: "approve" | "reject"; role?: "user" | "superuser" }
+    payload: { action: "approve" | "reject"; role?: RoleName }
   ) => simulate(reviewUserApi(id, payload)),
   delete: (id: string) => simulate(deleteUserApi(id)),
 };
