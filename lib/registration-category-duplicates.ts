@@ -1,3 +1,4 @@
+import { isApprovedLegacyDuplicateIdSet } from "@/lib/registration-legacy-phone-duplicates";
 import { normalizeRegistrationPhone } from "@/lib/registration-duplicates";
 import type { Registration, RegistrationKind } from "@/types";
 
@@ -72,6 +73,62 @@ export function registrationCategoryPhoneField(kind: RegistrationKind): {
   }
 }
 
+export function countFileRegistrationsByCategoryPhone(
+  registrations: readonly Registration[],
+  input: {
+    eventId: string;
+    kind: RegistrationKind;
+    phone?: string;
+    excludeId?: string;
+  }
+): number {
+  const mapping = registrationCategoryPhoneField(input.kind);
+  if (!mapping || input.kind === "student") return 0;
+
+  const phoneLast10 = normalizeRegistrationPhone(input.phone);
+  if (phoneLast10.length < 10) return 0;
+
+  return registrations.filter((registration) => {
+    if (registration.kind !== input.kind) return false;
+    if (registration.eventId !== input.eventId) return false;
+    if (input.excludeId && registration.id === input.excludeId) return false;
+    const candidate = normalizeRegistrationPhone(mapping.readPhone(registration));
+    return candidate === phoneLast10;
+  }).length;
+}
+
+export function maxAllowedFileCategoryPhoneRows(
+  registrations: readonly Registration[],
+  input: {
+    eventId: string;
+    kind: RegistrationKind;
+    phone?: string;
+  }
+): number {
+  const mapping = registrationCategoryPhoneField(input.kind);
+  if (!mapping || input.kind === "student") return 1;
+
+  const phoneLast10 = normalizeRegistrationPhone(input.phone);
+  if (phoneLast10.length < 10) return 1;
+
+  const siblings = registrations.filter((registration) => {
+    if (registration.kind !== input.kind) return false;
+    if (registration.eventId !== input.eventId) return false;
+    const candidate = normalizeRegistrationPhone(mapping.readPhone(registration));
+    return candidate === phoneLast10;
+  });
+
+  if (
+    isApprovedLegacyDuplicateIdSet(
+      input.kind,
+      siblings.map((row) => row.id)
+    )
+  ) {
+    return 2;
+  }
+  return 1;
+}
+
 export function findFileRegistrationByCategoryPhone(
   registrations: readonly Registration[],
   input: {
@@ -86,6 +143,10 @@ export function findFileRegistrationByCategoryPhone(
 
   const phoneLast10 = normalizeRegistrationPhone(input.phone);
   if (phoneLast10.length < 10) return null;
+
+  const maxRows = maxAllowedFileCategoryPhoneRows(registrations, input);
+  const count = countFileRegistrationsByCategoryPhone(registrations, input);
+  if (count < maxRows) return null;
 
   for (const registration of registrations) {
     if (registration.kind !== input.kind) continue;

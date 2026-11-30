@@ -222,6 +222,8 @@ model Registration {
   partnerRegContactNumber       String?
   partnerRegContactPhoneLast10  String?
   partnerRegContactEmail        String?
+  /// When set, row is exempt from per-category unique phone index (approved legacy duplicate pair).
+  legacyCategoryPhoneDuplicateGroupId String?
 
   // Student ambassador fields
   ambassadorName          String?
@@ -247,7 +249,21 @@ model Registration {
   @@index([eventId, schoolContactPhoneLast10])
   @@index([eventId, partnerRegContactPhoneLast10])
   @@index([eventId, ambassadorPhoneLast10])
+  @@index([legacyCategoryPhoneDuplicateGroupId])
   @@map("registrations")
+}
+
+/// Per event/category/phone cap on concurrent duplicate rows (default 1; legacy pairs may be 2).
+model RegistrationCategoryPhoneDuplicateAllowance {
+  eventId     String
+  kind        RegistrationKind
+  phoneLast10 String
+  maxRows     Int              @default(1)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@id([eventId, kind, phoneLast10])
+  @@map("registration_category_phone_duplicate_allowances")
 }
 
 // ─── Registration ↔ Seminar interests ────────────────────────────────────────

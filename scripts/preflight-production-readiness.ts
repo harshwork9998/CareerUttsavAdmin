@@ -18,6 +18,7 @@ import { createPortalStorageAdminClient, readPortalStorageBucket } from "../lib/
 import { computeSeminarSeatOccupancy } from "../lib/seminar-seat-occupancy";
 import { mapPrismaPartnersToApi } from "../lib/server/partner-prisma-map";
 import { mapPrismaSeminarRosterToApi } from "../lib/server/seminar-roster-reconciliation";
+import { classifyCategoryPhoneDuplicateGroup } from "../lib/registration-legacy-phone-duplicates";
 import type { Partner, SeminarSessionRoster } from "../types";
 
 loadEnv({ path: path.join(process.cwd(), ".env.local") });
@@ -31,6 +32,13 @@ type DupRow = {
 type InvalidContactRow = {
   category: string;
   rows_with_contact_but_no_valid_last10: bigint;
+};
+
+type DuplicateGroupRow = {
+  category: string;
+  eventId: string;
+  registration_ids: string[];
+  rows_in_group: bigint;
 };
 
 type OccupancyConflict = {
@@ -93,6 +101,51 @@ async function runDuplicateAssessment(
       )
     : [];
   return { byCategory, invalidContacts };
+}
+
+async function runDuplicateGroupDetail(
+  client: { $queryRawUnsafe: PrismaClient["$queryRawUnsafe"] }
+): Promise<DuplicateGroupRow[]> {
+  const sqlPath = path.join(
+    process.cwd(),
+    "scripts",
+    "assess-registration-phone-duplicate-groups.sql"
+  );
+  const script = fs.readFileSync(sqlPath, "utf8");
+  return client.$queryRawUnsafe<DuplicateGroupRow[]>(
+    `${script.trim().replace(/;+\s*$/, "")};`
+  );
+}
+
+function partitionDuplicateGroups(groups: DuplicateGroupRow[]): {
+  approvedLegacy: { category: string; eventId: string; registrationIds: string[] }[];
+  unexpected: { category: string; eventId: string; registrationIds: string[] }[];
+} {
+  const approvedLegacy: {
+    category: string;
+    eventId: string;
+    registrationIds: string[];
+  }[] = [];
+  const unexpected: {
+    category: string;
+    eventId: string;
+    registrationIds: string[];
+  }[] = [];
+
+  for (const row of groups) {
+    const registrationIds = row.registration_ids ?? [];
+    const bucket =
+      classifyCategoryPhoneDuplicateGroup(row.category, registrationIds) ===
+      "approved_legacy"
+        ? approvedLegacy
+        : unexpected;
+    bucket.push({
+      category: row.category,
+      eventId: row.eventId,
+      registrationIds,
+    });
+  }
+  return { approvedLegacy, unexpected };
 }
 
 async function runUnifiedOccupancyCheck(
@@ -184,12 +237,16 @@ async function main(): Promise<void> {
 
     await prisma.$transaction(async (tx) => {
       const dup = await runDuplicateAssessment(tx);
+      const groupRows = await runDuplicateGroupDetail(tx);
+      const partitioned = partitionDuplicateGroups(groupRows);
       out.registrationDuplicates = {
         byCategory: dup.byCategory.map((row) => ({
           category: row.category,
           duplicateGroups: bigintToNumber(row.duplicate_groups),
           affectedRegistrationRows: bigintToNumber(row.affected_registration_rows),
         })),
+        approvedLegacyGroups: partitioned.approvedLegacy,
+        unexpectedDuplicateGroups: partitioned.unexpected,
         contactPresentInvalidLast10: dup.invalidContacts.map((row) => ({
           category: row.category,
           rows: bigintToNumber(row.rows_with_contact_but_no_valid_last10),
@@ -211,12 +268,13 @@ async function main(): Promise<void> {
     await prisma.$disconnect();
   }
 
-  if (
-    (out.registrationDuplicates as { byCategory: { duplicateGroups: number }[] })
-      ?.byCategory?.some((row) => row.duplicateGroups > 0)
-  ) {
+  const duplicateDetail = out.registrationDuplicates as {
+    unexpectedDuplicateGroups?: { category: string; eventId: string }[];
+    approvedLegacyGroups?: { category: string; eventId: string }[];
+  } | null;
+  if ((duplicateDetail?.unexpectedDuplicateGroups?.length ?? 0) > 0) {
     (out.warnings as string[]).push(
-      "Registration duplicate groups detected; resolve before applying Batch 1 migration unique indexes"
+      "Unexpected registration duplicate groups detected; resolve before applying Batch 1 migration unique indexes"
     );
   }
   if ((out.seminarOccupancyConflicts as OccupancyConflict[]).length > 0) {
