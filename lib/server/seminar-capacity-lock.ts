@@ -7,6 +7,11 @@ import {
   type SeminarPartnershipCount,
 } from "@/lib/seminar-allocation";
 import { resolvePartnershipsForImport } from "@/lib/server/partner-prisma-import-map";
+import {
+  assertUnifiedSeminarOccupancyInTransaction,
+  SeminarUnifiedCapacityError,
+  type SeminarUnifiedCapacityTransaction,
+} from "@/lib/server/seminar-unified-capacity";
 import type { Partner } from "@/types";
 
 type AssignmentRow = {
@@ -19,7 +24,7 @@ type AssignmentRow = {
  * Narrow view of the Prisma transaction used to lock seminar rows.
  * `FOR UPDATE` is held until the surrounding transaction commits.
  */
-export type SeminarCapacityTransaction = {
+export type SeminarCapacityTransaction = SeminarUnifiedCapacityTransaction & {
   $queryRaw: (
     query: TemplateStringsArray,
     ...values: unknown[]
@@ -74,7 +79,8 @@ function activeIds(assignments: readonly SeminarAssignmentRef[]): string[] {
  */
 export async function assertSeminarCapacityInTransaction(
   tx: SeminarCapacityTransaction,
-  partner: Partner
+  partner: Partner,
+  options?: { skipUnifiedOccupancy?: boolean }
 ): Promise<void> {
   const nextAssignments = partner.seminarSlotAssignments ?? [];
   const ownBefore = await tx.partnerSeminarSlotAssignment.findMany({
@@ -169,5 +175,16 @@ export async function assertSeminarCapacityInTransaction(
   });
   if (!decision.ok) {
     throw new SeminarAllocationWriteError(decision.status, decision.error);
+  }
+
+  if (!options?.skipUnifiedOccupancy) {
+    try {
+      await assertUnifiedSeminarOccupancyInTransaction(tx, ids, partner);
+    } catch (error) {
+      if (error instanceof SeminarUnifiedCapacityError) {
+        throw new SeminarAllocationWriteError(error.status, error.message);
+      }
+      throw error;
+    }
   }
 }

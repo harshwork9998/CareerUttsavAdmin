@@ -12,6 +12,7 @@ import {
   listDuePostRegistrationGrowthTriggers,
   loadWhatsAppConversationLastInboundAt,
   markPostRegistrationGrowthTriggerSent,
+  postRegistrationGrowthDispatchBlockReason,
   releasePostRegistrationGrowthTrigger,
   type PostRegistrationGrowthTriggerRow,
 } from "@/lib/server/whatsapp/whatsapp-post-registration-store";
@@ -116,6 +117,16 @@ async function processTrigger(
         });
         return;
       }
+    }
+
+    const dispatchBlock = await postRegistrationGrowthDispatchBlockReason(
+      trigger.id,
+      trigger.registrationId
+    );
+    if (dispatchBlock) {
+      await cancelPostRegistrationGrowthTrigger(trigger.id, dispatchBlock);
+      result.cancelled += 1;
+      return;
     }
 
     const action = buildPostRegistrationGrowthAction({

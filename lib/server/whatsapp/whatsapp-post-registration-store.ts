@@ -142,3 +142,49 @@ export async function cancelPostRegistrationGrowthTrigger(
     },
   });
 }
+
+export type PostRegistrationGrowthDispatchBlockReason =
+  | "trigger_not_claimed"
+  | "trigger_cancelled"
+  | "registration_missing";
+
+/** Final server check immediately before sending a claimed growth message. */
+export async function postRegistrationGrowthDispatchBlockReason(
+  triggerId: string,
+  registrationId: string
+): Promise<PostRegistrationGrowthDispatchBlockReason | null> {
+  const [trigger, registration] = await Promise.all([
+    prisma.whatsAppPostRegistrationTrigger.findUnique({
+      where: { id: triggerId },
+      select: { status: true },
+    }),
+    prisma.registration.findUnique({
+      where: { id: registrationId },
+      select: { id: true },
+    }),
+  ]);
+  if (!trigger || trigger.status !== "CLAIMED") {
+    if (trigger?.status === "CANCELLED") return "trigger_cancelled";
+    return "trigger_not_claimed";
+  }
+  if (!registration) return "registration_missing";
+  return null;
+}
+
+export async function cancelPendingPostRegistrationGrowthForRegistration(
+  registrationId: string,
+  lastError = "registration_deleted"
+): Promise<number> {
+  const result = await prisma.whatsAppPostRegistrationTrigger.updateMany({
+    where: {
+      registrationId,
+      status: { in: ["PENDING", "CLAIMED"] },
+    },
+    data: {
+      status: "CANCELLED",
+      claimedAt: null,
+      lastError,
+    },
+  });
+  return result.count;
+}

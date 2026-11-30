@@ -83,6 +83,34 @@ export function patchSeminarSpeakerPhoto(
   return list;
 }
 
+/** Remove one partner portal speaker at the slot index for a seminar. */
+export function removeSeminarSpeakerAtSlot(
+  rows: readonly PartnerSeminarSpeakerSubmission[] | null | undefined,
+  eventId: string,
+  seminarId: string,
+  speakerSlotIndex: number
+): PartnerSeminarSpeakerSubmission[] {
+  if (speakerSlotIndex < 0) return [...(rows ?? [])];
+  const list = [...(rows ?? [])];
+  const index = list.findIndex(
+    (row) => row.eventId === eventId && row.seminarId === seminarId
+  );
+  if (index < 0) return list;
+  const current = list[index]!;
+  if (speakerSlotIndex >= current.speakers.length) return list;
+  const speakers = current.speakers.filter((_, idx) => idx !== speakerSlotIndex);
+  if (speakers.length === 0) {
+    list.splice(index, 1);
+    return list;
+  }
+  list[index] = {
+    ...current,
+    speakers,
+    updatedAt: new Date().toISOString(),
+  };
+  return list;
+}
+
 export function upsertEventRepresentatives(
   rows: readonly PartnerRepresentativesSubmission[] | null | undefined,
   next: PartnerRepresentativesSubmission

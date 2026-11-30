@@ -45,9 +45,22 @@ import {
   loadRegistrations,
   saveRegistrations,
 } from "@/lib/server/registrations-persistence";
+import {
+  duplicateMessageForKind,
+  checkFileRegistrationCategoryPhoneDuplicate,
+} from "@/lib/registration-category-duplicates";
+import { checkRegistrationCategoryPhoneDuplicate as checkPrismaCategoryPhoneDuplicate } from "@/lib/server/registration-category-duplicate-store";
 import { resetWhatsAppConversationsForDeletedRegistration } from "@/lib/server/whatsapp/whatsapp-conversation-store";
+import { cancelPendingPostRegistrationGrowthForRegistration } from "@/lib/server/whatsapp/whatsapp-post-registration-store";
 import { generateId } from "@/lib/utils";
-import type { Registration, StudentRegistration } from "@/types";
+import type {
+  PartnerRegistrationEntry,
+  Registration,
+  RegistrationKind,
+  SchoolRegistration,
+  StudentAmbassadorRegistration,
+  StudentRegistration,
+} from "@/types";
 
 export type RegistrationServiceError = {
   status: number;
@@ -129,6 +142,18 @@ function duplicateResolutionToRegistrationPayload(
     default:
       return null;
   }
+}
+
+export async function checkRegistrationCategoryPhoneDuplicate(input: {
+  eventId: string;
+  kind: RegistrationKind;
+  phone?: string;
+  excludeId?: string;
+}): Promise<{ duplicate: boolean; message: string | null }> {
+  if (isPrismaRegistrationPersistence()) {
+    return checkPrismaCategoryPhoneDuplicate(input);
+  }
+  return checkFileRegistrationCategoryPhoneDuplicate(loadRawRegistrations(), input);
 }
 
 export async function checkStudentRegistrationDuplicate(input: {
@@ -535,6 +560,33 @@ export async function createRegistrationForApi(
     });
   }
 
+  const categoryPhone =
+    validated.data.kind === "school"
+      ? validated.data.schoolContactNumber
+      : validated.data.kind === "partner_registration"
+        ? validated.data.partnerRegContactNumber
+        : validated.data.kind === "student_ambassador"
+          ? validated.data.ambassadorPhone
+          : undefined;
+
+  const categoryDuplicate = await checkRegistrationCategoryPhoneDuplicate({
+    eventId: event.id,
+    kind: validated.data.kind,
+    phone: categoryPhone,
+  });
+  if (categoryDuplicate.duplicate) {
+    return {
+      ok: false,
+      error: {
+        status: 409,
+        body: {
+          error: categoryDuplicate.message ?? "Duplicate registration",
+          duplicate: true,
+        },
+      },
+    };
+  }
+
   if (isPrismaRegistrationPersistence()) {
     try {
       const created = await createPrismaRegistration(validated.data, event);
@@ -542,12 +594,30 @@ export async function createRegistrationForApi(
       return { ok: true, registration: created };
     } catch (error) {
       if (isPrismaUniqueConstraintError(error)) {
+        const message =
+          duplicateMessageForKind(validated.data.kind) ??
+          DUPLICATE_STUDENT_REGISTRATION_MESSAGE;
         return {
           ok: false,
           error: {
             status: 409,
             body: {
-              error: DUPLICATE_STUDENT_REGISTRATION_MESSAGE,
+              error: message,
+              duplicate: true,
+            },
+          },
+        };
+      }
+      if (
+        error instanceof Error &&
+        (error as Error & { status?: number }).status === 409
+      ) {
+        return {
+          ok: false,
+          error: {
+            status: 409,
+            body: {
+              error: error.message,
               duplicate: true,
             },
           },
@@ -588,6 +658,12 @@ export async function patchRegistrationForApi(
           duplicate: true,
         });
       }
+      if (
+        error instanceof Error &&
+        (error as Error & { status?: number }).status === 409
+      ) {
+        throw error;
+      }
       throw error;
     }
   }
@@ -597,6 +673,35 @@ export async function patchRegistrationForApi(
   if (idx === -1) return null;
 
   const existing = registrations[idx];
+  const schoolPatch = patch as Partial<SchoolRegistration>;
+  const partnerPatch = patch as Partial<PartnerRegistrationEntry>;
+  const ambassadorPatch = patch as Partial<StudentAmbassadorRegistration>;
+  const phonePatch =
+    existing.kind === "school" && schoolPatch.schoolContactNumber !== undefined
+      ? schoolPatch.schoolContactNumber
+      : existing.kind === "partner_registration" &&
+          partnerPatch.partnerRegContactNumber !== undefined
+        ? partnerPatch.partnerRegContactNumber
+        : existing.kind === "student_ambassador" &&
+            ambassadorPatch.ambassadorPhone !== undefined
+          ? ambassadorPatch.ambassadorPhone
+          : undefined;
+
+  if (phonePatch && existing.kind !== "student") {
+    const dup = checkFileRegistrationCategoryPhoneDuplicate(registrations, {
+      eventId: existing.eventId,
+      kind: existing.kind,
+      phone: phonePatch,
+      excludeId: id,
+    });
+    if (dup.duplicate) {
+      throw Object.assign(new Error(dup.message ?? "Duplicate registration"), {
+        status: 409,
+        duplicate: true,
+      });
+    }
+  }
+
   const updated = {
     ...existing,
     ...patch,
@@ -626,6 +731,9 @@ export async function deleteRegistrationForApi(
   saveRegistrations(registrations.filter((entry) => entry.id !== id));
 
   await resetWhatsAppConversationsForDeletedRegistration(id);
+  if (isPrismaRegistrationPersistence()) {
+    await cancelPendingPostRegistrationGrowthForRegistration(id);
+  }
 
   const events = loadEvents();
   const eventId = removed.eventId;

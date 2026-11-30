@@ -74,6 +74,7 @@ type StoredTrigger = {
 
 const rows: StoredTrigger[] = [];
 let conversationRecord: Record<string, unknown> | null = null;
+let growthRegistrationExists = true;
 const dispatchMock = vi.fn();
 const isPhoneSuppressedMock = vi.fn();
 let lastInboundAtMock: Date | null = new Date("2026-10-22T12:00:00.000Z");
@@ -198,6 +199,14 @@ vi.mock("@/lib/server/prisma", () => ({
       },
       count: async ({ where }: { where: { registrationId: string } }) =>
         rows.filter((row) => row.registrationId === where.registrationId).length,
+      findUnique: async ({ where }: { where: { id: string } }) => {
+        const row = rows.find((item) => item.id === where.id);
+        return row ? { status: row.status } : null;
+      },
+    },
+    registration: {
+      findUnique: async ({ where }: { where: { id: string } }) =>
+        growthRegistrationExists ? { id: where.id } : null,
     },
     whatsAppRegistrationConversation: {
       findUnique: async ({
@@ -277,6 +286,7 @@ async function scheduleCompleted(): Promise<void> {
 describe("post-registration growth", () => {
   beforeEach(() => {
     process.env.WHATSAPP_EVENT_VENUE_OPERATOR_CONFIRMED = "true";
+    growthRegistrationExists = true;
     rows.splice(0, rows.length);
     conversationRecord = null;
     conversationFindManyMock.mockResolvedValue([]);
@@ -572,6 +582,21 @@ describe("post-registration growth", () => {
     expect(result.sentInstagram).toBe(0);
     expect(dispatchMock).not.toHaveBeenCalled();
     expect(rows.find((row) => row.kind === "INSTAGRAM")?.status).toBe("CANCELLED");
+  });
+
+  it("cancels a claimed trigger when the registration no longer exists before dispatch", async () => {
+    await scheduleCompleted();
+    growthRegistrationExists = false;
+    const result = await processPostRegistrationGrowthTriggers(
+      new Date(completedAt.getTime() + 10_000)
+    );
+    expect(result.cancelled).toBeGreaterThanOrEqual(1);
+    expect(dispatchMock).not.toHaveBeenCalled();
+    expect(
+      rows.some(
+        (row) => row.kind === "INSTAGRAM" && row.status === "CANCELLED"
+      )
+    ).toBe(true);
   });
 
   it("schedules the same four rows again without duplicating them", async () => {

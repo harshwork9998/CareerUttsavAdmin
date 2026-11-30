@@ -6,10 +6,15 @@ import {
   SEMINAR_WRONG_EVENT,
   activeSeminarAssignments,
   decideSeminarClaims,
-  occupancyBySeminar,
   seminarSelectionSummary,
   type SeminarAssignmentRef,
 } from "@/lib/seminar-allocation";
+import {
+  computeSeminarSeatOccupancy,
+  occupiedSeatsExcludingPartner,
+  rosterMapBySeminar,
+} from "@/lib/seminar-seat-occupancy";
+import type { Partner, SeminarSessionRoster } from "@/types";
 import {
   normalizePartnerSeminarConfirmations,
   seminarTitleWithoutConfirmationMarker,
@@ -64,6 +69,8 @@ export type SeminarTopicChoice = {
   hall: number | null;
   selected: boolean;
   locked: boolean;
+  occupancyLabel: string | null;
+  occupiedByLabel: string;
 };
 
 export type SeminarTopicEventGroup = {
@@ -173,10 +180,38 @@ function capacityRefs(events: readonly SeminarTopicEvent[]) {
   );
 }
 
+function unifiedOtherOccupancyBySeminar(input: {
+  events: readonly SeminarTopicEvent[];
+  partners: readonly Partner[];
+  rosters: readonly SeminarSessionRoster[];
+  excludePartnerId: string;
+}): Map<string, number> {
+  const rosterMap = rosterMapBySeminar(input.rosters);
+  const occupancy = new Map<string, number>();
+  for (const event of input.events) {
+    for (const seminar of event.seminars ?? []) {
+      const roster = rosterMap.get(topicKey(event.id, seminar.id)) ?? null;
+      occupancy.set(
+        seminar.id,
+        occupiedSeatsExcludingPartner({
+          eventId: event.id,
+          seminarId: seminar.id,
+          panelistSlots: seminar.panelistSlots ?? null,
+          roster,
+          partners: input.partners,
+          excludePartnerId: input.excludePartnerId,
+        })
+      );
+    }
+  }
+  return occupancy;
+}
+
 export function buildPartnerSeminarTopicCatalog(input: {
   partner: SeminarTopicPartner;
   events: readonly SeminarTopicEvent[];
   partners: readonly Occupant[];
+  rosters?: readonly SeminarSessionRoster[];
 }): PartnerSeminarTopicCatalog {
   const partner = normalizePartnerSeminarConfirmations(input.partner);
   const confirmedAt = partner.seminarSlotsConfirmedAt?.trim() || null;
@@ -188,7 +223,7 @@ export function buildPartnerSeminarTopicCatalog(input: {
       row,
     ])
   );
-  const others = occupancyBySeminar(input.partners, input.partner.id);
+  const rosterMap = rosterMapBySeminar(input.rosters ?? []);
   const groups: SeminarTopicEventGroup[] = [];
 
   for (const partnership of partnershipsOf(partner)) {
@@ -206,7 +241,23 @@ export function buildPartnerSeminarTopicCatalog(input: {
       const held = own.get(key);
       const selected = held != null;
       const panelistSlots = seminar.panelistSlots ?? null;
-      const otherSeats = others.get(seminar.id) ?? 0;
+      const roster =
+        rosterMap.get(topicKey(partnership.eventId, seminar.id)) ?? null;
+      const occupancy = computeSeminarSeatOccupancy({
+        eventId: partnership.eventId,
+        seminarId: seminar.id,
+        panelistSlots,
+        roster,
+        partners: input.partners as Partner[],
+      });
+      const otherSeats = occupiedSeatsExcludingPartner({
+        eventId: partnership.eventId,
+        seminarId: seminar.id,
+        panelistSlots,
+        roster,
+        partners: input.partners as Partner[],
+        excludePartnerId: input.partner.id,
+      });
       const openForNew =
         !selected &&
         typeof panelistSlots === "number" &&
@@ -227,6 +278,8 @@ export function buildPartnerSeminarTopicCatalog(input: {
         hall: seminar.hall ?? null,
         selected,
         locked: selected && baseline.has(key),
+        occupancyLabel: occupancy.occupancyLabel,
+        occupiedByLabel: occupancy.occupiedByLabel,
       });
     }
 
@@ -299,6 +352,7 @@ export function planPartnerSeminarTopicWrite(input: {
   partner: SeminarTopicPartner;
   events: readonly SeminarTopicEvent[];
   partners: readonly Occupant[];
+  rosters?: readonly SeminarSessionRoster[];
   topics: readonly { eventId: string; seminarId: string }[];
   confirm: boolean;
   now?: string;
@@ -400,7 +454,12 @@ export function planPartnerSeminarTopicWrite(input: {
       seminarSlotCount: Math.floor(row.seminarSlotCount ?? 0),
     })),
     seminars: capacityRefs(input.events),
-    otherOccupancy: occupancyBySeminar(input.partners, input.partner.id),
+    otherOccupancy: unifiedOtherOccupancyBySeminar({
+      events: input.events,
+      partners: input.partners as Partner[],
+      rosters: input.rosters ?? [],
+      excludePartnerId: input.partner.id,
+    }),
   });
   if (!decision.ok) return decision;
 

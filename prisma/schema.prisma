@@ -116,7 +116,9 @@ model Event {
   partnerEventLinks        PartnerEventLink[]
   partnerEventPartnerships PartnerEventPartnership[]
   seminarSessionRosters    SeminarSessionRoster[]
-  registrationAttempts     RegistrationAttempt[]
+  registrationAttempts            RegistrationAttempt[]
+  partialRegistrationRemarks      PartialRegistrationRemark[]
+  partialRegistrationDismissals   PartialRegistrationDismissal[]
 
   @@map("events")
 }
@@ -209,15 +211,17 @@ model Registration {
   schoolContactName   String?
   schoolName          String?
   schoolCity          String?
-  schoolContactNumber String?
-  schoolContactEmail  String?
+  schoolContactNumber       String?
+  schoolContactPhoneLast10  String?
+  schoolContactEmail        String?
 
   // Exhibitor / partner registration fields (public registration, not Partner Portal)
   partnerRegContactName     String?
   partnerRegInstitutionName String?
   partnerRegCity            String?
-  partnerRegContactNumber   String?
-  partnerRegContactEmail    String?
+  partnerRegContactNumber       String?
+  partnerRegContactPhoneLast10  String?
+  partnerRegContactEmail        String?
 
   // Student ambassador fields
   ambassadorName          String?
@@ -225,6 +229,7 @@ model Registration {
   ambassadorSchoolCollege String?
   ambassadorAge           Int?
   ambassadorPhone         String?
+  ambassadorPhoneLast10   String?
   ambassadorEmail         String?
 
   event                 Event                              @relation(fields: [eventId], references: [id], onDelete: Restrict)
@@ -239,6 +244,9 @@ model Registration {
   @@index([eventId, kind])
   @@index([leadSource])
   @@index([leadSubSource])
+  @@index([eventId, schoolContactPhoneLast10])
+  @@index([eventId, partnerRegContactPhoneLast10])
+  @@index([eventId, ambassadorPhoneLast10])
   @@map("registrations")
 }
 
@@ -303,6 +311,33 @@ model RegistrationAttempt {
   @@index([whatsappWaId])
   @@index([completedRegistrationId])
   @@map("registration_attempts")
+}
+
+/// Outreach notes for consolidated partial registrations (event + phone identity).
+model PartialRegistrationRemark {
+  eventId     String
+  phoneLast10 String
+  remarks     String   @default("")
+  updatedAt   DateTime @updatedAt
+  updatedById String?
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([eventId, phoneLast10])
+  @@map("partial_registration_remarks")
+}
+
+/// Superuser dismissal hides consolidated partials until a newer attempt starts.
+model PartialRegistrationDismissal {
+  eventId       String
+  phoneLast10   String
+  dismissedAt   DateTime
+  dismissedById String?
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([eventId, phoneLast10])
+  @@map("partial_registration_dismissals")
 }
 
 model RegistrationNumberCounter {

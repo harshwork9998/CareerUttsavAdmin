@@ -5,6 +5,7 @@ import {
   removePortalDocumentByKind,
   upsertEventRepresentatives,
   upsertPortalDocumentByKind,
+  removeSeminarSpeakerAtSlot,
   upsertSeminarSpeakers,
 } from "@/lib/partner-portal-submission-merge";
 import type { PartnerPortalDocument } from "@/types";
@@ -100,6 +101,26 @@ describe("portal submission merge", () => {
       }
     );
     expect(rows.map((row) => row.seminarId).sort()).toEqual(["sem-a", "sem-b"]);
+  });
+
+  it("removes one seminar speaker slot without dropping another", () => {
+    const rows = removeSeminarSpeakerAtSlot(
+      [
+        {
+          eventId: "evt-001",
+          seminarId: "sem-a",
+          speakers: [
+            { name: "A", designation: "Dean", contact: "9999999999" },
+            { name: "B", designation: "Prof", contact: "9999999998" },
+          ],
+          updatedAt: "t1",
+        },
+      ],
+      "evt-001",
+      "sem-a",
+      1
+    );
+    expect(rows[0]?.speakers.map((s) => s.name)).toEqual(["A"]);
   });
 
   it("updates one event's representatives without dropping another event", () => {

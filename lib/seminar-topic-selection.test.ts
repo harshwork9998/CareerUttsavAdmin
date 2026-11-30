@@ -83,14 +83,17 @@ describe("partner seminar topic catalog", () => {
       "eventId",
       "hall",
       "locked",
+      "occupancyLabel",
+      "occupiedByLabel",
       "selected",
       "seminarId",
       "startTime",
       "title",
     ]);
     expect(JSON.stringify(topics)).not.toMatch(
-      /remainingCapacity|panelistSlots|occupancy|"slots"/
+      /remainingCapacity|panelistSlots|"slots"|contact|linkedinProfile|speakerBio/i
     );
+    expect(topics[0]?.occupancyLabel).toMatch(/\d+\/\d+ occupied/);
     expect(catalog.events[0]).toMatchObject({
       allocated: 3,
       selected: 0,
@@ -165,8 +168,9 @@ describe("partner seminar topic catalog", () => {
     });
     expect(other.events[0]?.topics.map((row) => row.seminarId)).toEqual(["open"]);
     expect(JSON.stringify(other.events[0]?.topics)).not.toMatch(
-      /remainingCapacity|panelistSlots|occupancy|"slots"/
+      /remainingCapacity|panelistSlots|"slots"|contact|linkedinProfile|speakerBio/i
     );
+    expect(other.events[0]?.topics[0]?.occupancyLabel).toBe("2/3 occupied");
     const blocked = buildPartnerSeminarTopicCatalog({
       partner: partner({ id: "other", eventPartnerships: [{ eventId, seminarSlotCount: 1 }] }),
       events: events([seminar("open", 2, "Open topic")]),

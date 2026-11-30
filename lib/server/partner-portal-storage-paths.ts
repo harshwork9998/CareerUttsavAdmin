@@ -61,6 +61,30 @@ export function assertPortalDocumentPathOwnedByPartner(
   return normalizeStoragePath(storagePath).startsWith(expectedPrefix);
 }
 
+export function buildAdminSeminarSpeakerPhotoObjectPath(
+  eventId: string,
+  seminarId: string,
+  speakerId: string,
+  extension: string
+): string {
+  const safeEvent = sanitizePortalId(eventId);
+  const safeSeminar = sanitizePortalId(seminarId);
+  const safeSpeaker = sanitizePortalId(speakerId);
+  const safeExt = sanitizePortalExtension(extension);
+  return `seminar-speakers/${safeEvent}/${safeSeminar}/${safeSpeaker}/${randomUUID()}.${safeExt}`;
+}
+
+export function assertAdminSeminarSpeakerPhotoPath(
+  storagePath: string,
+  eventId: string,
+  seminarId: string,
+  speakerId: string
+): boolean {
+  if (!assertPortalPathSafe(storagePath)) return false;
+  const expectedPrefix = `seminar-speakers/${eventId.trim()}/${seminarId.trim()}/${speakerId.trim()}/`;
+  return normalizeStoragePath(storagePath).startsWith(expectedPrefix);
+}
+
 export function buildSpeakerPhotoObjectPath(
   partnerId: string,
   speakerId: string,

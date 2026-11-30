@@ -1,6 +1,6 @@
-import type { RegistrationAttemptRecord } from "@/lib/registration-attempt";
-import type { RegistrationCheckInView } from "@/lib/server/registration-check-in-types";
+import type { ConsolidatedPartialRegistration } from "@/lib/partial-registration-consolidation";
 import type { CreateRegistrationInput } from "@/lib/registration-validation";
+import type { RegistrationCheckInView } from "@/lib/server/registration-check-in-types";
 import type { Registration } from "@/types";
 
 async function parseJson<T>(res: Response): Promise<T> {
@@ -14,10 +14,34 @@ async function parseJson<T>(res: Response): Promise<T> {
 }
 
 export async function fetchPartialRegistrations(): Promise<
-  RegistrationAttemptRecord[]
+  ConsolidatedPartialRegistration[]
 > {
   const res = await fetch("/api/registration-attempts", { cache: "no-store" });
-  return parseJson<RegistrationAttemptRecord[]>(res);
+  return parseJson<ConsolidatedPartialRegistration[]>(res);
+}
+
+export async function patchPartialRegistrationRemarks(
+  consolidationKey: string,
+  remarks: string
+): Promise<string> {
+  const res = await fetch("/api/partial-registrations/remarks", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ consolidationKey, remarks }),
+  });
+  const payload = await parseJson<{ remarks: string }>(res);
+  return payload.remarks;
+}
+
+export async function dismissPartialRegistration(
+  consolidationKey: string
+): Promise<void> {
+  const res = await fetch("/api/partial-registrations/dismiss", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ consolidationKey }),
+  });
+  await parseJson<{ ok: boolean }>(res);
 }
 
 export async function fetchAllRegistrations(): Promise<Registration[]> {

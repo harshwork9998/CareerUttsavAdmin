@@ -29,8 +29,10 @@ import {
   checkInRegistrationApi,
   createRegistrationApi,
   deleteRegistrationApi,
+  dismissPartialRegistration,
   fetchAllRegistrations,
   fetchPartialRegistrations,
+  patchPartialRegistrationRemarks,
   fetchRegistrationById,
   updateRegistrationApi,
 } from "@/lib/registrations-api-client";
@@ -45,6 +47,10 @@ import type { CreateRegistrationInput } from "@/lib/registration-validation";
 import type { RegistrationTrendSeries } from "@/lib/registration-time-series";
 import {
   fetchAllSeminarRosters,
+  removeSeminarPanelistSeatApi,
+  removeSeminarModeratorApi,
+  saveSeminarPanelistSeatApi,
+  saveSeminarModeratorApi,
   upsertSeminarRosterApi,
 } from "@/lib/seminar-rosters-api-client";
 import { buildDashboardData } from "@/lib/build-dashboard-data";
@@ -106,6 +112,10 @@ export const registrationsService = {
   update: (id: string, data: Partial<Registration>) =>
     simulate(updateRegistrationApi(id, data)),
   delete: (id: string) => simulate(deleteRegistrationApi(id)),
+  savePartialRemarks: (consolidationKey: string, remarks: string) =>
+    simulate(patchPartialRegistrationRemarks(consolidationKey, remarks)),
+  dismissPartial: (consolidationKey: string) =>
+    simulate(dismissPartialRegistration(consolidationKey)),
   checkIn: (body: {
     eventId: string;
     qrPayload?: string;
@@ -175,8 +185,32 @@ export const seminarsService = {
           : roster.seminarId === seminarId
       ) ?? null
     ),
-  upsertRoster: (roster: SeminarSessionRoster) =>
-    simulate(upsertSeminarRosterApi(roster)),
+  upsertRoster: (roster: SeminarSessionRoster, ifMatchUpdatedAt?: string) =>
+    simulate(upsertSeminarRosterApi(roster, ifMatchUpdatedAt)),
+  savePanelistSeat: (input: {
+    eventId: string;
+    seminarId: string;
+    seatIndex: number;
+    speaker: SeminarSessionRoster["panelists"][number];
+    ifMatchUpdatedAt?: string;
+  }) => simulate(saveSeminarPanelistSeatApi(input)),
+  removePanelistSeat: (input: {
+    eventId: string;
+    seminarId: string;
+    seatIndex: number;
+    ifMatchUpdatedAt?: string;
+  }) => simulate(removeSeminarPanelistSeatApi(input)),
+  saveModerator: (input: {
+    eventId: string;
+    seminarId: string;
+    moderator: SeminarSessionRoster["moderator"];
+    ifMatchUpdatedAt?: string;
+  }) => simulate(saveSeminarModeratorApi(input)),
+  removeModerator: (input: {
+    eventId: string;
+    seminarId: string;
+    ifMatchUpdatedAt?: string;
+  }) => simulate(removeSeminarModeratorApi(input)),
 };
 
 export const usersService = {

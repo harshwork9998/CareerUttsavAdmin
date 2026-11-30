@@ -2,15 +2,12 @@ import { NextResponse } from "next/server";
 
 import { consumePhoneVerification } from "@/lib/otp";
 import { normalizeAttemptEmail, normalizeAttemptPhone } from "@/lib/registration-attempt";
-import { DEFAULT_PARTIAL_ATTEMPT_STATUSES } from "@/lib/registration-attempt";
 import { checkStudentRegistrationDuplicate } from "@/lib/server/registration-service";
 import { requireAdminUser } from "@/lib/server/admin-auth";
 import { listEventsForApi } from "@/lib/server/event-service";
 import { resolveActiveLeadAttribution } from "@/lib/lead-attribution/resolve";
-import {
-  createWebsiteRegistrationAttempt,
-  listRegistrationAttempts,
-} from "@/lib/server/registration-attempt-store";
+import { createWebsiteRegistrationAttempt } from "@/lib/server/registration-attempt-store";
+import { listConsolidatedPartialRegistrationsForApi } from "@/lib/server/partial-registration-service";
 
 export const dynamic = "force-dynamic";
 
@@ -22,10 +19,8 @@ export async function GET() {
   const auth = await requireAdminUser();
   if (auth instanceof NextResponse) return auth;
 
-  const attempts = await listRegistrationAttempts({
-    statuses: DEFAULT_PARTIAL_ATTEMPT_STATUSES,
-  });
-  return NextResponse.json(attempts, { headers: NO_STORE_HEADERS });
+  const rows = await listConsolidatedPartialRegistrationsForApi();
+  return NextResponse.json(rows, { headers: NO_STORE_HEADERS });
 }
 
 export async function POST(request: Request) {

@@ -22,7 +22,9 @@ export function speakerIdForPartnerSeat(
 }
 
 /** Partners who hold at least one saved seminar topic, confirmed or still pending. */
-export function partnersWithSeminarSeats(partners: Partner[]): Partner[] {
+export function partnersWithSeminarSeats(
+  partners: readonly Partner[]
+): Partner[] {
   return partners.filter((partner) =>
     (partner.seminarSlotAssignments ?? []).some((row) => row.slots > 0)
   );
@@ -30,7 +32,7 @@ export function partnersWithSeminarSeats(partners: Partner[]): Partner[] {
 
 /** Map panelist seat indices to partner blocks for a seminar session. */
 export function buildPartnerSeatBlocks(
-  partners: Partner[],
+  partners: readonly Partner[],
   eventId: string,
   seminarId: string,
   totalSlots: number
@@ -138,7 +140,7 @@ export function mergeRosterWithPartnerSeats(
   eventId: string,
   seminarId: string,
   totalSlots: number,
-  partners: Partner[]
+  partners: readonly Partner[]
 ): SeminarSessionRoster {
   const blocks = buildPartnerSeatBlocks(
     partners,

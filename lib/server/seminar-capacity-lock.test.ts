@@ -52,6 +52,12 @@ function lockedClaims(panelistSlots: number, holders: Row[]) {
         { eventId: "evt-001", seminarSlotCount: 1, partnerId: args.where.partnerId },
       ],
     },
+    seminarSessionRoster: {
+      findMany: async () => [],
+    },
+    partner: {
+      findMany: async () => [],
+    },
     partnerSeminarSlotAssignment: {
       findMany: async (args: {
         where: {
@@ -74,7 +80,10 @@ function lockedClaims(panelistSlots: number, holders: Row[]) {
         return holders.filter((row) => row.partnership.partnerId !== excluded);
       },
     },
-  } as SeminarCapacityTransaction;
+  } as SeminarCapacityTransaction & {
+    seminarSessionRoster: { findMany: () => Promise<[]> };
+    partner: { findMany: () => Promise<[]> };
+  };
 
   async function claim(id: string) {
     try {

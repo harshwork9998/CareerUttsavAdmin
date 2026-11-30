@@ -83,6 +83,24 @@ async function assertPartnerRelationsValid(partner: Partner): Promise<void> {
   }
 }
 
+export async function applyPartnerInTransaction(
+  tx: Prisma.TransactionClient,
+  partner: Partner,
+  options?: { skipUnifiedOccupancy?: boolean }
+): Promise<void> {
+  await assertSeminarCapacityInTransaction(tx, partner, options);
+  const data = mapPartnerSourceToPrisma(partner);
+  await tx.partner.update({
+    where: { id: partner.id },
+    data: {
+      ...data,
+      id: undefined,
+      createdAt: undefined,
+    },
+  });
+  await replacePartnerRelations(tx, partner);
+}
+
 async function replacePartnerRelations(
   tx: Prisma.TransactionClient,
   partner: Partner

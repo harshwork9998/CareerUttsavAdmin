@@ -2,14 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CURRENT_EVENT_ID } from "@/lib/current-events";
 import { migrateLegacyRegistration, REGISTRATION_KINDS } from "@/lib/registration-kinds";
+import { lastStepForWhatsAppConversation } from "@/lib/registration-attempt";
 import {
-  countVisiblePartialAttempts,
-  lastStepForWhatsAppConversation,
-  partialRegistrationExportRow,
-  partialRegistrationMatchesSearch,
-  PARTIAL_REGISTRATION_EXPORT_HEADERS,
-  toPartialRegistrationView,
-} from "@/lib/registration-attempt";
+  CONSOLIDATED_PARTIAL_EXPORT_HEADERS,
+  consolidatePartialRegistrationAttempts,
+  consolidatedPartialExportRow,
+  countConsolidatedPartials,
+} from "@/lib/partial-registration-consolidation";
 import type { Event, Registration, StudentRegistration } from "@/types";
 import { PARTIAL_REGISTRATIONS_TAB } from "@/features/registrations/partial-registrations";
 import {
@@ -101,7 +100,7 @@ vi.mock("next/headers", () => ({
 }));
 
 vi.mock("@/lib/server/admin-auth", () => ({
-  requireAdminUser: vi.fn(async () => ({ id: "admin" })),
+  requireAdminUser: vi.fn(async () => ({ user: { id: "admin", role: "user", status: "Active" } })),
   getAuthenticatedAdminUser: vi.fn(async () => null),
 }));
 
@@ -594,7 +593,7 @@ describe("registration source and attempts", () => {
     expect(blocked.ok).toBe(false);
   });
 
-  it("shows partial rows, hides completed attempts, and exports partial CSV", async () => {
+  it("shows consolidated partial rows and excludes completed students", async () => {
     await ensureWhatsAppRegistrationAttempt({
       eventId: CURRENT_EVENT_ID,
       waId: `91${PHONE}`,
@@ -602,27 +601,85 @@ describe("registration source and attempts", () => {
     const visible = await listRegistrationAttempts({
       statuses: ["IN_PROGRESS", "ABANDONED"],
     });
-    expect(countVisiblePartialAttempts(visible)).toBe(1);
-    const view = toPartialRegistrationView(visible[0]!);
+    const consolidated = consolidatePartialRegistrationAttempts({
+      attempts: visible,
+      completedStudentPhonesByEvent: new Map(),
+      dismissalsByKey: new Map(),
+    });
+    expect(countConsolidatedPartials(consolidated)).toBe(1);
+    const view = consolidated[0]!;
     expect(view.passId).toBe("—");
     expect(view.source).toBe("WhatsApp");
     expect(view.name).toBe("—");
     expect(view.phone).toBe(PHONE);
     expect(view.lastStep).toBe("Welcome");
     expect(view.status).toBe("In Progress");
-    expect(partialRegistrationMatchesSearch(visible[0]!, "welcome")).toBe(true);
-    expect(partialRegistrationMatchesSearch(visible[0]!, "whatsapp")).toBe(true);
-    expect(PARTIAL_REGISTRATION_EXPORT_HEADERS[0]).toBe("Started On");
-    expect(PARTIAL_REGISTRATION_EXPORT_HEADERS).not.toContain("Student Name");
-    expect(partialRegistrationExportRow(view)[2]).toBe("WhatsApp");
-    expect(partialRegistrationExportRow(view)[9]).toBe(view.lastActivity);
+    expect(CONSOLIDATED_PARTIAL_EXPORT_HEADERS[0]).toBe("Started On");
+    expect(consolidatedPartialExportRow(view)[2]).toBe("WhatsApp");
 
     const response = await listAttempts();
-    const payload = (await response.json()) as Array<{ status: string }>;
-    expect(payload.every((row) => row.status !== "COMPLETED")).toBe(true);
+    const payload = (await response.json()) as Array<{ phoneLast10: string }>;
+    expect(payload).toHaveLength(1);
+
+    storedRegistrations.value = [
+      {
+        id: "reg-done",
+        kind: "student",
+        registrationNumber: "CU-STU-0001",
+        eventId: CURRENT_EVENT_ID,
+        eventTitle: "Test",
+        status: "Confirmed",
+        paymentStatus: "Waived",
+        registeredAt: "2026-01-02T00:00:00.000Z",
+        updatedAt: "2026-01-02T00:00:00.000Z",
+        studentName: "Done",
+        email: "done@example.com",
+        phone: PHONE,
+        college: "College",
+        classLabel: "11",
+        interestedStream: "Science",
+        board: "CBSE",
+        gender: "Male",
+        city: "City",
+      } as StudentRegistration,
+    ];
+    const hidden = await listAttempts();
+    const hiddenPayload = (await hidden.json()) as unknown[];
+    expect(hiddenPayload).toHaveLength(0);
     expect(exportHeadersForKind("student")).not.toEqual([
-      ...PARTIAL_REGISTRATION_EXPORT_HEADERS,
+      ...CONSOLIDATED_PARTIAL_EXPORT_HEADERS,
     ]);
+  });
+
+  it("consolidates abandoned and in-progress attempts for one phone", async () => {
+    const token = await verificationToken(PHONE);
+    const website = await createAttempt(
+      new Request("http://localhost", {
+        method: "POST",
+        body: JSON.stringify({
+          eventId: CURRENT_EVENT_ID,
+          phone: PHONE,
+          name: "Website Lead",
+          email: "lead@example.com",
+          phoneVerificationToken: token,
+        }),
+      })
+    );
+    expect(website.status).toBe(200);
+    await ensureWhatsAppRegistrationAttempt({
+      eventId: CURRENT_EVENT_ID,
+      waId: `91${PHONE}`,
+    });
+    const visible = await listRegistrationAttempts({
+      statuses: ["IN_PROGRESS", "ABANDONED"],
+    });
+    const rows = consolidatePartialRegistrationAttempts({
+      attempts: visible,
+      completedStudentPhonesByEvent: new Map(),
+      dismissalsByKey: new Map(),
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.attemptIds.length).toBeGreaterThanOrEqual(2);
   });
 
   describe("lead attribution persistence", () => {

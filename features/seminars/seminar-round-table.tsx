@@ -5,6 +5,7 @@ import { User } from "lucide-react";
 import { BRASS, INK, LINE, TEAL } from "@/features/dashboard/dashboard-ui";
 import { PortalSpeakerPhoto } from "@/features/partners/portal-speaker-photo";
 import { isStorageBackedSpeakerPhoto } from "@/lib/partner-portal-speaker";
+import { speakerStageLabel } from "@/lib/seminar-display";
 import type { SeatDisplayMeta } from "@/lib/seminar-partner-seats";
 import type { SeminarSpeaker } from "@/types";
 
@@ -183,14 +184,19 @@ export function SeminarRoundTable({
           const speaker = seat.speaker;
           const empty = !speaker;
           const selected = Boolean(speaker && selectedId === speaker.id);
-          const speakerLabel = speaker?.name?.trim()
-            ? speaker.name.split(" ").slice(0, 2).join(" ")
-            : "";
+          const stageLabel = speakerStageLabel({
+            name: speaker?.name,
+            organization: speaker?.organization,
+            partnerReserveLabel:
+              meta?.awaitingSpeaker && meta.partnerName
+                ? `${meta.partnerName} (reserved)`
+                : null,
+          });
           const name = isMod
-            ? speakerLabel || "Moderator"
-            : speakerLabel ||
+            ? stageLabel || "Moderator"
+            : stageLabel ||
               (meta?.awaitingSpeaker && meta.partnerName
-                ? meta.partnerName.split(" ").slice(0, 2).join(" ")
+                ? `${meta.partnerName} (reserved)`
                 : `Seat ${seat.index + 1}`);
           const subLabel =
             !isMod && meta?.confirmation

@@ -14,6 +14,11 @@ import {
 } from "@/lib/server/seminar-roster-prisma-store";
 import { prisma } from "@/lib/server/prisma";
 import {
+  supportsSeminarSessionTransactions,
+  upsertRosterInSeminarTransaction,
+  SeminarSessionWriteConflict,
+} from "@/lib/server/seminar-session-transaction";
+import {
   loadRawSeminarRosters,
   loadSeminarRosters,
   saveSeminarRosters,
@@ -112,7 +117,8 @@ export async function validateSeminarSessionForRoster(
 }
 
 export async function upsertSeminarRosterForApi(
-  roster: SeminarSessionRoster
+  roster: SeminarSessionRoster,
+  options?: { ifMatchUpdatedAt?: string | null; preservePanelists?: boolean }
 ): Promise<SeminarRosterWriteResult> {
   const validation = await validateSeminarSessionForRoster(
     roster.eventId,
@@ -123,6 +129,18 @@ export async function upsertSeminarRosterForApi(
   }
 
   const existing = await getSeminarRosterForApi(roster.eventId, roster.seminarId);
+  if (
+    options?.ifMatchUpdatedAt?.trim() &&
+    existing?.updatedAt &&
+    existing.updatedAt !== options.ifMatchUpdatedAt.trim()
+  ) {
+    return {
+      ok: false,
+      status: 409,
+      error:
+        "This seminar roster was updated elsewhere. Refresh and try again.",
+    };
+  }
   const mobiles = applySeminarSpeakerMobileValidation(roster, existing ?? undefined);
   if (!mobiles.ok) {
     return { ok: false, status: 400, error: mobiles.error };
@@ -135,6 +153,20 @@ export async function upsertSeminarRosterForApi(
   };
 
   if (isPrismaSeminarRosterPersistence()) {
+    if (supportsSeminarSessionTransactions()) {
+      try {
+        const saved = await upsertRosterInSeminarTransaction(toSave, {
+          ifMatchUpdatedAt: options?.ifMatchUpdatedAt,
+          preservePanelists: options?.preservePanelists ?? true,
+        });
+        return { ok: true, roster: saved };
+      } catch (error) {
+        if (error instanceof SeminarSessionWriteConflict) {
+          return { ok: false, status: error.status, error: error.message };
+        }
+        throw error;
+      }
+    }
     const saved = await upsertPrismaSeminarRoster(toSave);
     return { ok: true, roster: saved };
   }

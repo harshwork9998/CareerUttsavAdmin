@@ -43,6 +43,9 @@ describe("deletePrismaRegistration whatsapp cleanup", () => {
           findUnique: eventFindUniqueMock,
           update: eventUpdateMock,
         },
+        whatsAppPostRegistrationTrigger: {
+          updateMany: vi.fn().mockResolvedValue({ count: 0 }),
+        },
       })
     );
     resetConversationsMock.mockResolvedValue(1);

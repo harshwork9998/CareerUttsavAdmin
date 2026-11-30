@@ -39,7 +39,6 @@ import {
   createSpeakerFromPartnerBlock,
   mergeRosterWithPartnerSeats,
   panelistSeatsFromRoster,
-  resetBlockedSeat,
   rosterFromPanelistSeats,
   seatDisplayMetaForSeminar,
 } from "@/lib/seminar-partner-seats";
@@ -52,6 +51,7 @@ import {
   sectionMotion,
   surface,
 } from "@/features/dashboard/dashboard-ui";
+import { AdminSeminarSpeakerPhotoField } from "@/features/seminars/admin-seminar-speaker-photo";
 import { SeminarRoundTable } from "@/features/seminars/seminar-round-table";
 import { SeminarPartnerActions } from "@/features/seminars/seminar-partner-actions";
 import { adminListsSeminar } from "@/lib/seminar-admin";
@@ -63,7 +63,9 @@ import type {
   SeminarSpeaker,
   SeminarSpeakerStatus,
 } from "@/types";
+import { validateLinkedInProfile } from "@/lib/partner-linkedin";
 import {
+  ConfirmDialog,
   ErrorState,
   PageHeader,
 } from "@/components/shared";
@@ -125,6 +127,7 @@ export function SeminarsView() {
   const [panelistSeats, setPanelistSeats] = useState<
     (SeminarSpeaker | null)[]
   >([]);
+  const [pendingPanelistRemove, setPendingPanelistRemove] = useState(false);
 
   const eventsQuery = useQuery({
     queryKey: ["events"],
@@ -304,9 +307,75 @@ export function SeminarsView() {
     [panelistSeats, partnerBlocks]
   );
 
+  const panelistSaveMutation = useMutation({
+    mutationFn: (input: {
+      eventId: string;
+      seminarId: string;
+      seatIndex: number;
+      speaker: SeminarSpeaker;
+      ifMatchUpdatedAt?: string;
+    }) => seminarsService.savePanelistSeat(input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["seminar-rosters"] });
+      await queryClient.invalidateQueries({ queryKey: ["partners"] });
+      toast.success("Speaker saved");
+      setSelectedSpeakerId(null);
+    },
+    onError: (error: Error) => toast.error(error.message || "Could not save speaker"),
+  });
+
+  const panelistRemoveMutation = useMutation({
+    mutationFn: (input: {
+      eventId: string;
+      seminarId: string;
+      seatIndex: number;
+      ifMatchUpdatedAt?: string;
+    }) => seminarsService.removePanelistSeat(input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["seminar-rosters"] });
+      await queryClient.invalidateQueries({ queryKey: ["partners"] });
+      toast.success("Speaker removed from stage");
+      setPendingPanelistRemove(false);
+      setSelectedSpeakerId(null);
+    },
+    onError: (error: Error) =>
+      toast.error(error.message || "Could not remove speaker"),
+  });
+
+  const moderatorSaveMutation = useMutation({
+    mutationFn: (input: {
+      eventId: string;
+      seminarId: string;
+      moderator: SeminarSpeaker | null;
+      ifMatchUpdatedAt?: string;
+    }) => seminarsService.saveModerator(input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["seminar-rosters"] });
+      toast.success("Moderator saved");
+      setSelectedSpeakerId(null);
+    },
+    onError: (error: Error) => toast.error(error.message || "Could not save moderator"),
+  });
+
+  const moderatorRemoveMutation = useMutation({
+    mutationFn: (input: {
+      eventId: string;
+      seminarId: string;
+      ifMatchUpdatedAt?: string;
+    }) => seminarsService.removeModerator(input),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["seminar-rosters"] });
+      toast.success("Moderator removed from stage");
+      setPendingPanelistRemove(false);
+      setSelectedSpeakerId(null);
+    },
+    onError: (error: Error) =>
+      toast.error(error.message || "Could not remove moderator"),
+  });
+
   const saveMutation = useMutation({
-    mutationFn: (roster: SeminarSessionRoster) =>
-      seminarsService.upsertRoster(roster),
+    mutationFn: (input: { roster: SeminarSessionRoster; ifMatchUpdatedAt?: string }) =>
+      seminarsService.upsertRoster(input.roster, input.ifMatchUpdatedAt),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["seminar-rosters"] });
       toast.success("Seminar roster saved");
@@ -316,7 +385,15 @@ export function SeminarsView() {
 
   const handleSaveRoster = () => {
     if (!draft || !active) return;
-    const roster = rosterFromPanelistSeats(draft, panelistSeats);
+    const roster: SeminarSessionRoster = {
+      eventId: active.event.id,
+      seminarId: active.seminar.id,
+      moderator: draft.moderator,
+      panelists: activeRoster?.panelists ?? [],
+      topicBrief: draft.topicBrief,
+      notes: draft.notes,
+      updatedAt: draft.updatedAt,
+    };
     const checked = applySeminarSpeakerMobileValidation(
       roster,
       activeRoster ?? undefined
@@ -325,7 +402,83 @@ export function SeminarsView() {
       toast.error(checked.error);
       return;
     }
-    saveMutation.mutate(checked.roster);
+    saveMutation.mutate({
+      roster: checked.roster,
+      ifMatchUpdatedAt: activeRoster?.updatedAt,
+    });
+  };
+
+  const syncDraftFromPersistedRoster = () => {
+    if (!active || !activeEventId || !activeSeminarId || !activePanelistSlots) return;
+    const merged = mergeRosterWithPartnerSeats(
+      activeRoster,
+      activeEventId,
+      activeSeminarId,
+      activePanelistSlots,
+      partners
+    );
+    setDraft(merged);
+    setPanelistSeats(panelistSeatsFromRoster(merged, activePanelistSlots));
+  };
+
+  const handleSavePanelistSpeaker = () => {
+    if (!active || !selectedSpeaker) return;
+    if (isModeratorSelected) {
+      const linkedIn = validateLinkedInProfile(selectedSpeaker.linkedinProfile);
+      if (!linkedIn.ok) {
+        toast.error(linkedIn.error);
+        return;
+      }
+      moderatorSaveMutation.mutate({
+        eventId: active.event.id,
+        seminarId: active.seminar.id,
+        moderator: {
+          ...selectedSpeaker,
+          linkedinProfile: linkedIn.ok ? linkedIn.value : "",
+        },
+        ifMatchUpdatedAt: activeRoster?.updatedAt,
+      });
+      return;
+    }
+    if (selectedSeatIndex == null) return;
+    const linkedIn = validateLinkedInProfile(selectedSpeaker.linkedinProfile);
+    if (!linkedIn.ok) {
+      toast.error(linkedIn.error);
+      return;
+    }
+    panelistSaveMutation.mutate({
+      eventId: active.event.id,
+      seminarId: active.seminar.id,
+      seatIndex: selectedSeatIndex,
+      speaker: {
+        ...selectedSpeaker,
+        linkedinProfile: linkedIn.ok ? linkedIn.value : "",
+        organization: selectedSeatBlock
+          ? selectedSeatBlock.partner.name
+          : selectedSpeaker.organization,
+        partnerId: selectedSeatBlock?.partner.id,
+      },
+      ifMatchUpdatedAt: activeRoster?.updatedAt,
+    });
+  };
+
+  const handleConfirmRemovePanelist = async () => {
+    if (!active) return;
+    if (isModeratorSelected) {
+      await moderatorRemoveMutation.mutateAsync({
+        eventId: active.event.id,
+        seminarId: active.seminar.id,
+        ifMatchUpdatedAt: activeRoster?.updatedAt,
+      });
+      return;
+    }
+    if (selectedSeatIndex == null) return;
+    await panelistRemoveMutation.mutateAsync({
+      eventId: active.event.id,
+      seminarId: active.seminar.id,
+      seatIndex: selectedSeatIndex,
+      ifMatchUpdatedAt: activeRoster?.updatedAt,
+    });
   };
 
   const selectedSpeaker: SeminarSpeaker | null = useMemo(() => {
@@ -478,25 +631,7 @@ export function SeminarsView() {
 
   const removeSelected = () => {
     if (!selectedSpeakerId) return;
-
-    if (draft?.moderator?.id === selectedSpeakerId) {
-      setDraft({ ...draft, moderator: null });
-      setSelectedSpeakerId(null);
-      return;
-    }
-
-    if (selectedSeatIndex == null) {
-      setSelectedSpeakerId(null);
-      return;
-    }
-
-    const reset = resetBlockedSeat(partnerBlocks, selectedSeatIndex);
-    setPanelistSeats((prev) => {
-      const next = [...prev];
-      next[selectedSeatIndex] = reset;
-      return next;
-    });
-    setSelectedSpeakerId(null);
+    setPendingPanelistRemove(true);
   };
 
   const isLoading =
@@ -804,7 +939,10 @@ export function SeminarsView() {
                     <Dialog
                       open={Boolean(selectedSpeaker)}
                       onOpenChange={(open) => {
-                        if (!open) setSelectedSpeakerId(null);
+                        if (!open) {
+                          syncDraftFromPersistedRoster();
+                          setSelectedSpeakerId(null);
+                        }
                       }}
                     >
                       <DialogContent
@@ -892,6 +1030,17 @@ export function SeminarsView() {
                                 />
                               </div>
                               <div className="space-y-1">
+                                <Label className="text-xs">Speaker photograph (optional)</Label>
+                                <AdminSeminarSpeakerPhotoField
+                                  eventId={active.event.id}
+                                  seminarId={active.seminar.id}
+                                  partnerId={selectedSeatBlock?.partner.id}
+                                  speaker={selectedSpeaker}
+                                  disabled={panelistSaveMutation.isPending}
+                                  onChange={(next) => updateSpeaker(next)}
+                                />
+                              </div>
+                              <div className="space-y-1">
                                 <Label className="text-xs">Introduction</Label>
                                 <Textarea
                                   rows={2}
@@ -902,7 +1051,22 @@ export function SeminarsView() {
                                       introduction: e.target.value,
                                     })
                                   }
-                                  placeholder="Speaker bio from partner portal"
+                                  placeholder="Optional speaker bio"
+                                />
+                              </div>
+                              <div className="space-y-1">
+                                <Label className="text-xs">
+                                  LinkedIn profile (optional)
+                                </Label>
+                                <Input
+                                  className="h-9 text-sm"
+                                  value={selectedSpeaker.linkedinProfile ?? ""}
+                                  onChange={(e) =>
+                                    updateSpeaker({
+                                      linkedinProfile: e.target.value,
+                                    })
+                                  }
+                                  placeholder="https://linkedin.com/in/..."
                                 />
                               </div>
                               <div className="space-y-1">
@@ -910,12 +1074,13 @@ export function SeminarsView() {
                                 <Input
                                   className="h-9 text-sm"
                                   value={selectedSpeaker.organization}
+                                  readOnly={Boolean(selectedSeatBlock)}
                                   onChange={(e) =>
                                     updateSpeaker({
                                       organization: e.target.value,
                                     })
                                   }
-                                  placeholder="Sponsoring partner"
+                                  placeholder="University or organization"
                                 />
                               </div>
                               <div className="space-y-1">
@@ -944,17 +1109,32 @@ export function SeminarsView() {
                                   </SelectContent>
                                 </Select>
                               </div>
-                              <Button
-                                type="button"
-                                variant="outline"
-                                size="sm"
-                                className="mt-1 w-full text-destructive hover:text-destructive"
-                                onClick={removeSelected}
-                              >
-                                {selectedSeatBlock
-                                  ? "Clear seat details"
-                                  : "Remove from stage"}
-                              </Button>
+                              <div className="mt-2 flex flex-col gap-2">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  className="w-full"
+                                  disabled={
+                                    panelistSaveMutation.isPending ||
+                                    isModeratorSelected
+                                  }
+                                  onClick={handleSavePanelistSpeaker}
+                                >
+                                  {panelistSaveMutation.isPending
+                                    ? "Saving…"
+                                    : "Save"}
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="outline"
+                                  size="sm"
+                                  className="w-full text-destructive hover:text-destructive"
+                                  disabled={panelistRemoveMutation.isPending}
+                                  onClick={removeSelected}
+                                >
+                                  Remove from stage
+                                </Button>
+                              </div>
                             </div>
                           ) : null}
                         </div>
@@ -967,6 +1147,18 @@ export function SeminarsView() {
           </div>
         </>
       )}
+      <ConfirmDialog
+        open={pendingPanelistRemove}
+        onOpenChange={(open) => {
+          if (!open) setPendingPanelistRemove(false);
+        }}
+        title="Remove speaker from stage?"
+        description="This releases the actual seminar seat and updates partner availability. The partner account and historical submissions are preserved."
+        confirmLabel="Remove from stage"
+        variant="destructive"
+        loading={panelistRemoveMutation.isPending}
+        onConfirm={handleConfirmRemovePanelist}
+      />
     </div>
   );
 }

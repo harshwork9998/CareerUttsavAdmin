@@ -6,10 +6,12 @@ import { ChevronDown, Download, Plus, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import {
-  countVisiblePartialAttempts,
-  partialRegistrationMatchesSearch,
-  toPartialRegistrationView,
-} from "@/lib/registration-attempt";
+  countConsolidatedPartials,
+  consolidatedPartialMatchesSearch,
+  type ConsolidatedPartialRegistration,
+} from "@/lib/partial-registration-consolidation";
+import { isSuperuser } from "@/lib/access-control";
+import { useAuthStore } from "@/store/auth-store";
 import { eventsService, registrationsService } from "@/services/api";
 import { getPrimarySeminar } from "@/lib/enrich-registration";
 import {
@@ -152,6 +154,10 @@ export function RegistrationsList() {
     "school" | "partner_registration" | "student_ambassador" | null
   >(null);
   const [pendingDelete, setPendingDelete] = useState<Registration | null>(null);
+  const [pendingPartialDismiss, setPendingPartialDismiss] =
+    useState<ConsolidatedPartialRegistration | null>(null);
+  const currentUser = useAuthStore((s) => s.user);
+  const canDeleteRegistrations = isSuperuser(currentUser);
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ["registrations"],
@@ -172,6 +178,30 @@ export function RegistrationsList() {
   const eventsQuery = useQuery({
     queryKey: ["events"],
     queryFn: () => eventsService.getAll(),
+  });
+
+  const partialRemarksMutation = useMutation({
+    mutationFn: ({
+      consolidationKey,
+      remarks,
+    }: {
+      consolidationKey: string;
+      remarks: string;
+    }) => registrationsService.savePartialRemarks(consolidationKey, remarks),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["registration-attempts"] });
+    },
+  });
+
+  const partialDismissMutation = useMutation({
+    mutationFn: (consolidationKey: string) =>
+      registrationsService.dismissPartial(consolidationKey),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["registration-attempts"] });
+      toast.success("Partial registration dismissed");
+      setPendingPartialDismiss(null);
+    },
+    onError: () => toast.error("Could not dismiss partial registration"),
   });
 
   const deleteMutation = useMutation({
@@ -370,13 +400,23 @@ export function RegistrationsList() {
   };
 
   const partialAttempts = partialQuery.data ?? [];
-  const partialCount = countVisiblePartialAttempts(partialAttempts);
+  const partialCount = countConsolidatedPartials(partialAttempts);
   const partialRows = useMemo(() => {
-    return partialAttempts
-      .filter((attempt) => partialRegistrationMatchesSearch(attempt, search))
-      .map((attempt) => toPartialRegistrationView(attempt));
+    return partialAttempts.filter((row) =>
+      consolidatedPartialMatchesSearch(row, search)
+    );
   }, [partialAttempts, search]);
-  const partialColumns = useMemo(() => buildPartialRegistrationColumns(), []);
+  const partialColumns = useMemo(
+    () =>
+      buildPartialRegistrationColumns({
+        onSaveRemarks: async (key, remarks) => {
+          await partialRemarksMutation.mutateAsync({ consolidationKey: key, remarks });
+        },
+        canDismiss: canDeleteRegistrations,
+        onDismiss: (row) => setPendingPartialDismiss(row),
+      }),
+    [canDeleteRegistrations, partialRemarksMutation]
+  );
   const partialPages = Math.max(1, Math.ceil(partialRows.length / PAGE_SIZE));
   const paginatedPartial = useMemo(() => {
     const start = (page - 1) * PAGE_SIZE;
@@ -749,7 +789,7 @@ export function RegistrationsList() {
             <DataTable
               columns={partialColumns}
               data={paginatedPartial}
-              getRowId={(row) => row.id}
+              getRowId={(row) => row.consolidationKey}
               emptyMessage="No partial registrations on this page."
             />
             <Pagination
@@ -819,9 +859,36 @@ export function RegistrationsList() {
         registration={selectedRegistration}
         open={drawerOpen}
         onOpenChange={setDrawerOpen}
-        onDelete={() => {
-          if (selectedRegistration) {
-            setPendingDelete(selectedRegistration);
+        onDelete={
+          canDeleteRegistrations
+            ? () => {
+                if (selectedRegistration) {
+                  setPendingDelete(selectedRegistration);
+                }
+              }
+            : undefined
+        }
+      />
+
+      <ConfirmDialog
+        open={Boolean(pendingPartialDismiss)}
+        onOpenChange={(open) => {
+          if (!open) setPendingPartialDismiss(null);
+        }}
+        title="Dismiss partial registration?"
+        description={
+          pendingPartialDismiss
+            ? `Hide incomplete registration activity for ${pendingPartialDismiss.phone} from this dashboard. Active WhatsApp or website journeys continue. Historical attempts are preserved.`
+            : undefined
+        }
+        confirmLabel="Dismiss"
+        variant="destructive"
+        loading={partialDismissMutation.isPending}
+        onConfirm={async () => {
+          if (pendingPartialDismiss) {
+            await partialDismissMutation.mutateAsync(
+              pendingPartialDismiss.consolidationKey
+            );
           }
         }}
       />

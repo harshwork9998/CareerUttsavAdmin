@@ -20,7 +20,10 @@ export async function POST(request: Request) {
   const auth = await requireAdminUser();
   if (auth instanceof NextResponse) return auth;
 
-  const roster = (await request.json()) as SeminarSessionRoster;
+  const body = (await request.json()) as SeminarSessionRoster & {
+    ifMatchUpdatedAt?: string;
+  };
+  const { ifMatchUpdatedAt, ...roster } = body;
 
   if (!roster.eventId || !roster.seminarId) {
     return NextResponse.json(
@@ -29,7 +32,9 @@ export async function POST(request: Request) {
     );
   }
 
-  const result = await upsertSeminarRosterForApi(roster);
+  const result = await upsertSeminarRosterForApi(roster, {
+    ifMatchUpdatedAt,
+  });
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }

@@ -16,12 +16,69 @@ export async function fetchAllSeminarRosters(): Promise<SeminarSessionRoster[]> 
 }
 
 export async function upsertSeminarRosterApi(
-  roster: SeminarSessionRoster
+  roster: SeminarSessionRoster,
+  ifMatchUpdatedAt?: string
 ): Promise<SeminarSessionRoster> {
   const res = await fetch("/api/seminar-rosters", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(roster),
+    body: JSON.stringify({ ...roster, ifMatchUpdatedAt }),
+  });
+  return parseJson<SeminarSessionRoster>(res);
+}
+
+export async function saveSeminarPanelistSeatApi(input: {
+  eventId: string;
+  seminarId: string;
+  seatIndex: number;
+  speaker: SeminarSessionRoster["panelists"][number];
+  ifMatchUpdatedAt?: string;
+}): Promise<SeminarSessionRoster> {
+  const res = await fetch("/api/seminar-rosters/panelist-seat", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  return parseJson<SeminarSessionRoster>(res);
+}
+
+export async function removeSeminarPanelistSeatApi(input: {
+  eventId: string;
+  seminarId: string;
+  seatIndex: number;
+  ifMatchUpdatedAt?: string;
+}): Promise<SeminarSessionRoster> {
+  const res = await fetch("/api/seminar-rosters/panelist-seat", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  return parseJson<SeminarSessionRoster>(res);
+}
+
+export async function saveSeminarModeratorApi(input: {
+  eventId: string;
+  seminarId: string;
+  moderator: SeminarSessionRoster["moderator"];
+  ifMatchUpdatedAt?: string;
+}): Promise<SeminarSessionRoster> {
+  const res = await fetch("/api/seminar-rosters/moderator", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  return parseJson<SeminarSessionRoster>(res);
+}
+
+export async function removeSeminarModeratorApi(input: {
+  eventId: string;
+  seminarId: string;
+  ifMatchUpdatedAt?: string;
+}): Promise<SeminarSessionRoster> {
+  const res = await fetch("/api/seminar-rosters/moderator", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
   });
   return parseJson<SeminarSessionRoster>(res);
 }

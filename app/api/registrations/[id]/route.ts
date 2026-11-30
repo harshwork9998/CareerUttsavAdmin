@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { requireAdminUser } from "@/lib/server/admin-auth";
+import { requireAdminUser, requireSuperuser } from "@/lib/server/admin-auth";
 import { DUPLICATE_STUDENT_REGISTRATION_MESSAGE } from "@/lib/registration-duplicates";
 import {
   deleteRegistrationForApi,
@@ -53,7 +53,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 }
 
 export async function DELETE(_request: Request, context: RouteContext) {
-  const auth = await requireAdminUser();
+  const auth = await requireSuperuser();
   if (auth instanceof NextResponse) return auth;
 
   const { id } = await context.params;

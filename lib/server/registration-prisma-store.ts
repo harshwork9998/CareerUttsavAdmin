@@ -4,6 +4,7 @@ import {
 } from "@/lib/generated/prisma/client";
 import { prisma } from "@/lib/server/prisma";
 import { isStudentRegistration } from "@/lib/registration-kinds";
+import { categoryPhoneLast10 } from "@/lib/registration-category-duplicates";
 import {
   duplicateResolutionToRegistration,
   normalizeRegistrationEmail,
@@ -30,11 +31,13 @@ import type { RegistrationSource } from "@/lib/registration-source";
 import { finalizeRegistrationAttemptsWithClient } from "@/lib/server/registration-attempt-store";
 import type { RegistrationAttemptStep } from "@/lib/registration-attempt";
 import { generateId } from "@/lib/utils";
+import { checkRegistrationCategoryPhoneDuplicate } from "@/lib/server/registration-category-duplicate-store";
 import { resetWhatsAppConversationsForDeletedRegistration } from "@/lib/server/whatsapp/whatsapp-conversation-store";
 import type {
   Event,
   PartnerRegistrationEntry,
   Registration,
+  RegistrationKind,
   SchoolRegistration,
   StudentAmbassadorRegistration,
   StudentRegistration,
@@ -148,6 +151,10 @@ function buildCreateData(
         schoolName: input.schoolName,
         schoolCity: input.schoolCity,
         schoolContactNumber: input.schoolContactNumber,
+        schoolContactPhoneLast10: categoryPhoneLast10(
+          "school",
+          input.schoolContactNumber
+        ),
         schoolContactEmail: input.schoolContactEmail,
       };
     case "partner_registration":
@@ -157,6 +164,10 @@ function buildCreateData(
         partnerRegInstitutionName: input.partnerRegInstitutionName,
         partnerRegCity: input.partnerRegCity,
         partnerRegContactNumber: input.partnerRegContactNumber,
+        partnerRegContactPhoneLast10: categoryPhoneLast10(
+          "partner_registration",
+          input.partnerRegContactNumber
+        ),
         partnerRegContactEmail: input.partnerRegContactEmail,
       };
     case "student_ambassador":
@@ -167,6 +178,10 @@ function buildCreateData(
         ambassadorSchoolCollege: input.ambassadorSchoolCollege,
         ambassadorAge: input.ambassadorAge,
         ambassadorPhone: input.ambassadorPhone,
+        ambassadorPhoneLast10: categoryPhoneLast10(
+          "student_ambassador",
+          input.ambassadorPhone
+        ),
         ambassadorEmail: input.ambassadorEmail,
       };
     default: {
@@ -394,6 +409,26 @@ export async function createPrismaRegistration(
     seminars.map((seminar) => [seminar.title, seminar.id])
   );
 
+  if (input.kind !== "student") {
+    const phone =
+      input.kind === "school"
+        ? input.schoolContactNumber
+        : input.kind === "partner_registration"
+          ? input.partnerRegContactNumber
+          : input.ambassadorPhone;
+    const duplicateCategory = await checkRegistrationCategoryPhoneDuplicate({
+      eventId: event.id,
+      kind: input.kind,
+      phone,
+    });
+    if (duplicateCategory.duplicate) {
+      throw Object.assign(
+        new Error(duplicateCategory.message ?? "Duplicate registration"),
+        { status: 409, duplicate: true }
+      );
+    }
+  }
+
   const created = await prisma.$transaction(async (tx) => {
     const registrationNumber = await allocateRegistrationNumber(tx, prefix);
     const seminarRows =
@@ -583,6 +618,10 @@ export async function patchPrismaRegistration(
     }
     if (schoolPatch.schoolContactNumber !== undefined) {
       data.schoolContactNumber = schoolPatch.schoolContactNumber;
+      data.schoolContactPhoneLast10 = categoryPhoneLast10(
+        "school",
+        schoolPatch.schoolContactNumber
+      );
     }
     if (schoolPatch.schoolContactEmail !== undefined) {
       data.schoolContactEmail = schoolPatch.schoolContactEmail;
@@ -602,6 +641,10 @@ export async function patchPrismaRegistration(
     }
     if (partnerPatch.partnerRegContactNumber !== undefined) {
       data.partnerRegContactNumber = partnerPatch.partnerRegContactNumber;
+      data.partnerRegContactPhoneLast10 = categoryPhoneLast10(
+        "partner_registration",
+        partnerPatch.partnerRegContactNumber
+      );
     }
     if (partnerPatch.partnerRegContactEmail !== undefined) {
       data.partnerRegContactEmail = partnerPatch.partnerRegContactEmail;
@@ -624,9 +667,39 @@ export async function patchPrismaRegistration(
     }
     if (ambassadorPatch.ambassadorPhone !== undefined) {
       data.ambassadorPhone = ambassadorPatch.ambassadorPhone;
+      data.ambassadorPhoneLast10 = categoryPhoneLast10(
+        "student_ambassador",
+        ambassadorPatch.ambassadorPhone
+      );
     }
     if (ambassadorPatch.ambassadorEmail !== undefined) {
       data.ambassadorEmail = ambassadorPatch.ambassadorEmail;
+    }
+  }
+
+  const phoneToCheck =
+    existing.kind === "school" && data.schoolContactNumber !== undefined
+      ? String(data.schoolContactNumber)
+      : existing.kind === "partner_registration" &&
+          data.partnerRegContactNumber !== undefined
+        ? String(data.partnerRegContactNumber)
+        : existing.kind === "student_ambassador" &&
+            data.ambassadorPhone !== undefined
+          ? String(data.ambassadorPhone)
+          : null;
+
+  if (phoneToCheck && existing.kind !== "student") {
+    const duplicateCategory = await checkRegistrationCategoryPhoneDuplicate({
+      eventId: existing.eventId,
+      kind: existing.kind as RegistrationKind,
+      phone: phoneToCheck,
+      excludeId: id,
+    });
+    if (duplicateCategory.duplicate) {
+      throw Object.assign(
+        new Error(duplicateCategory.message ?? "Duplicate registration"),
+        { status: 409, duplicate: true }
+      );
     }
   }
 
@@ -657,6 +730,17 @@ export async function deletePrismaRegistration(
   const now = new Date();
   await prisma.$transaction(async (tx) => {
     await resetWhatsAppConversationsForDeletedRegistration(id, tx);
+    await tx.whatsAppPostRegistrationTrigger.updateMany({
+      where: {
+        registrationId: id,
+        status: { in: ["PENDING", "CLAIMED"] },
+      },
+      data: {
+        status: "CANCELLED",
+        claimedAt: null,
+        lastError: "registration_deleted",
+      },
+    });
     await tx.registration.delete({ where: { id } });
     const event = await tx.event.findUnique({
       where: { id: existing.eventId },

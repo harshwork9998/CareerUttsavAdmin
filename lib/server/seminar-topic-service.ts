@@ -1,4 +1,5 @@
 import { listEventsForApi } from "@/lib/server/event-service";
+import { listSeminarRostersForApi } from "@/lib/server/seminar-roster-service";
 import { notifyConfirmedSeminarCommunications } from "@/lib/server/partner-communication-service";
 import {
   getPartnerByIdForApi,
@@ -20,13 +21,14 @@ export type SeminarTopicCatalogResult =
 async function catalogFor(partnerId: string): Promise<SeminarTopicCatalogResult> {
   const partner = await getPartnerByIdForApi(partnerId);
   if (!partner) return { ok: false, status: 404, error: "Not found" };
-  const [events, partners] = await Promise.all([
+  const [events, partners, rosters] = await Promise.all([
     listEventsForApi(),
     listPartnersForApi(),
+    listSeminarRostersForApi(),
   ]);
   return {
     ok: true,
-    catalog: buildPartnerSeminarTopicCatalog({ partner, events, partners }),
+    catalog: buildPartnerSeminarTopicCatalog({ partner, events, partners, rosters }),
   };
 }
 
@@ -45,14 +47,16 @@ export async function savePartnerSeminarTopics(
 
   const partner = await getPartnerByIdForApi(partnerId);
   if (!partner) return { ok: false, status: 404, error: "Not found" };
-  const [events, partners] = await Promise.all([
+  const [events, partners, rosters] = await Promise.all([
     listEventsForApi(),
     listPartnersForApi(),
+    listSeminarRostersForApi(),
   ]);
   const planned = planPartnerSeminarTopicWrite({
     partner,
     events,
     partners,
+    rosters,
     topics: parsed.topics,
     confirm: parsed.confirm,
   });
