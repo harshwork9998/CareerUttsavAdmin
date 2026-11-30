@@ -50,6 +50,44 @@ describe("whatsapp artwork seminar catalog", () => {
     }
   });
 
+  it("maps artwork numbers by canonical sem-2026-NN ids when only #1 title matches exactly", () => {
+    const productionLikeOptions = CAREER_UTTSAV_2026_ARTWORK_EVENT_SEMINARS.map(
+      (seminar, index) => ({
+        id: seminar.id,
+        title:
+          index === 0
+            ? seminar.title
+            : `Stored legacy title row ${index + 1}`,
+      })
+    );
+    const productionLikeResolution =
+      resolveArtworkSeminarSelection(productionLikeOptions);
+    for (const definition of WHATSAPP_ARTWORK_SEMINAR_DEFINITIONS) {
+      expect(productionLikeResolution.numberToId.get(definition.number)).toBe(
+        `sem-2026-${String(definition.number).padStart(2, "0")}`
+      );
+    }
+    expect(
+      parseArtworkSeminarSelectionInput("1,5,6", productionLikeResolution)
+    ).toEqual({
+      ok: true,
+      seminarIds: ["sem-2026-01", "sem-2026-05", "sem-2026-06"],
+      numbers: [1, 5, 6],
+    });
+    expect(parseArtworkSeminarSelectionInput("2", productionLikeResolution)).toEqual({
+      ok: true,
+      seminarIds: ["sem-2026-02"],
+      numbers: [2],
+    });
+    expect(
+      parseArtworkSeminarSelectionInput("2,8,14", productionLikeResolution)
+    ).toEqual({
+      ok: true,
+      seminarIds: ["sem-2026-02", "sem-2026-08", "sem-2026-14"],
+      numbers: [2, 8, 14],
+    });
+  });
+
   it("maps #1 and #11 to dedicated event records", () => {
     expect(resolution.numberToId.get(1)).toBe("sem-2026-01");
     expect(resolution.numberToId.get(11)).toBe("sem-2026-11");

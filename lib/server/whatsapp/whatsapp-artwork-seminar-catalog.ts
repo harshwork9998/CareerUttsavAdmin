@@ -1,7 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { CAREER_UTTSAV_SEMINARS } from "@/features/dashboard/seminars";
+import {
+  CAREER_UTTSAV_SEMINARS,
+  isLegacyCareerUttsavSeminarTitle,
+  seminarTitlesMatch,
+} from "@/features/dashboard/seminars";
+import { CAREER_UTTSAV_2026_ARTWORK_EVENT_SEMINARS } from "@/lib/server/career-uttsav-2026-artwork-event-seminars";
 import type { SeminarOption, WhatsAppBotAction } from "@/lib/server/whatsapp/registration-conversation";
 
 export const WHATSAPP_SEMINAR_ARTWORK_PATH =
@@ -115,10 +120,66 @@ export function eventArtworkSeminarsToSeminarOptions(
     }));
 }
 
+function canonicalArtworkEventSeminarId(artworkNumber: number): string {
+  const row = CAREER_UTTSAV_2026_ARTWORK_EVENT_SEMINARS[artworkNumber - 1];
+  return row?.id ?? `sem-2026-${String(artworkNumber).padStart(2, "0")}`;
+}
+
+function resolveArtworkSeminarMatch(
+  definition: ArtworkSeminarDefinition,
+  eventArtworkSeminarOptions: SeminarOption[],
+  claimedIds: Set<string>
+): SeminarOption | null {
+  const canonicalId = canonicalArtworkEventSeminarId(definition.number);
+  const byCanonicalId = eventArtworkSeminarOptions.find(
+    (option) => option.id === canonicalId && !claimedIds.has(option.id)
+  );
+  if (byCanonicalId) {
+    return byCanonicalId;
+  }
+
+  const titleMatches = eventArtworkSeminarOptions.filter(
+    (option) =>
+      !claimedIds.has(option.id) &&
+      !isLegacyCareerUttsavSeminarTitle(option.title) &&
+      seminarTitlesMatch(option.title, definition.title)
+  );
+  if (titleMatches.length === 1) {
+    return titleMatches[0]!;
+  }
+  if (titleMatches.length > 1) {
+    throw new ArtworkSeminarMappingError([
+      {
+        number: definition.number,
+        title: `${definition.title} (duplicate event records)`,
+      },
+    ]);
+  }
+
+  const exactMatches = eventArtworkSeminarOptions.filter(
+    (option) =>
+      !claimedIds.has(option.id) &&
+      option.title.trim() === definition.title
+  );
+  if (exactMatches.length === 1) {
+    return exactMatches[0]!;
+  }
+  if (exactMatches.length > 1) {
+    throw new ArtworkSeminarMappingError([
+      {
+        number: definition.number,
+        title: `${definition.title} (duplicate event records)`,
+      },
+    ]);
+  }
+
+  return null;
+}
+
 /**
  * Maps artwork numbers to real current-event seminar IDs only.
- * Matches the current canonical titles to real event seminar IDs.
- * Does not fall back to the legacy 20-title catalogue.
+ * Prefer canonical sem-2026-NN rows, then normalized title match.
+ * Does not fall back to the legacy 20-title catalogue or cat-* only rows.
  */
 export function resolveArtworkSeminarSelection(
   eventArtworkSeminarOptions: SeminarOption[]
@@ -127,29 +188,21 @@ export function resolveArtworkSeminarSelection(
   const idToNumber = new Map<string, number>();
   const idToTitle = new Map<string, string>();
   const unmatched: Array<{ number: number; title: string }> = [];
-  const seenIds = new Map<string, number>();
+  const claimedIds = new Set<string>();
 
   for (const definition of WHATSAPP_ARTWORK_SEMINAR_DEFINITIONS) {
-    const matches = eventArtworkSeminarOptions.filter(
-      (option) => option.title.trim() === definition.title
+    const match = resolveArtworkSeminarMatch(
+      definition,
+      eventArtworkSeminarOptions,
+      claimedIds
     );
 
-    if (matches.length === 0) {
+    if (!match) {
       unmatched.push({ number: definition.number, title: definition.title });
       continue;
     }
 
-    if (matches.length > 1) {
-      throw new ArtworkSeminarMappingError([
-        {
-          number: definition.number,
-          title: `${definition.title} (duplicate event records)`,
-        },
-      ]);
-    }
-
-    const match = matches[0]!;
-    const priorNumber = seenIds.get(match.id);
+    const priorNumber = idToNumber.get(match.id);
     if (priorNumber !== undefined) {
       throw new ArtworkSeminarMappingError([
         {
@@ -159,7 +212,7 @@ export function resolveArtworkSeminarSelection(
       ]);
     }
 
-    seenIds.set(match.id, definition.number);
+    claimedIds.add(match.id);
     numberToId.set(definition.number, match.id);
     idToNumber.set(match.id, definition.number);
     idToTitle.set(match.id, definition.title);

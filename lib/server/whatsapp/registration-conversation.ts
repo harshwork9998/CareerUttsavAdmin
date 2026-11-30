@@ -23,6 +23,7 @@ import {
 } from "@/lib/server/whatsapp/registration-interactive-ids";
 import { formatNumberedSeminarListRow } from "@/lib/server/whatsapp/seminar-list-display";
 import {
+  ArtworkSeminarMappingError,
   artworkSeminarSelectionErrorActions,
   buildSeminarArtworkSummaryBody,
   parseArtworkSeminarSelectionInput,
@@ -1543,9 +1544,21 @@ What’s the name of your school / PU college?`,
       return migrateLegacySeminarFlow(conversation);
     }
 
-    const resolution = resolveArtworkSeminarSelection(
-      input.eventArtworkSeminarOptions
-    );
+    let resolution: ArtworkSeminarResolution;
+    try {
+      resolution = resolveArtworkSeminarSelection(
+        input.eventArtworkSeminarOptions
+      );
+    } catch (error) {
+      if (error instanceof ArtworkSeminarMappingError) {
+        console.error("[whatsapp-registration] artwork seminar mapping failed", {
+          unmatchedCount: error.unmatched.length,
+          currentStep: conversation.currentStep,
+        });
+        return buildInvalidSeminarRecoveryResult(conversation);
+      }
+      throw error;
+    }
 
     if (interactiveId && !text) {
       return {

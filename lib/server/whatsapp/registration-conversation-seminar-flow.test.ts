@@ -27,11 +27,29 @@ import {
 } from "@/lib/server/whatsapp/whatsapp-artwork-seminar-catalog";
 import { WHATSAPP_STALE_SEMINAR_RECOVERY_MESSAGE } from "@/lib/server/whatsapp/whatsapp-seminar-day-catalog";
 import { mapStateToPrismaConversationData } from "@/lib/server/whatsapp/whatsapp-conversation-map";
+import { CAREER_UTTSAV_2026_ARTWORK_EVENT_SEMINARS } from "@/lib/server/career-uttsav-2026-artwork-event-seminars";
+import {
+  eventArtworkSeminarsToSeminarOptions,
+} from "@/lib/server/whatsapp/whatsapp-artwork-seminar-catalog";
 import {
   buildTestSeminarDayCatalog,
   buildTestSeminarOptions,
   seminarTurnContext,
 } from "@/lib/server/whatsapp/whatsapp-seminar-test-fixtures";
+
+function buildProductionLikeArtworkSeminarOptions(): SeminarOption[] {
+  return eventArtworkSeminarsToSeminarOptions(
+    CAREER_UTTSAV_2026_ARTWORK_EVENT_SEMINARS.map((seminar, index) => ({
+      id: seminar.id,
+      title:
+        index === 0
+          ? seminar.title
+          : `Stored legacy title row ${index + 1}`,
+      date: seminar.date,
+      startTime: seminar.startTime,
+    }))
+  );
+}
 
 const { seminarOptions, seminarDayCatalog } = seminarTurnContext();
 
@@ -173,6 +191,33 @@ describe("WhatsApp artwork seminar flow", () => {
       "sem-2026-08",
       "sem-2026-14",
     ]);
+  });
+
+  it("resumes a conversation stuck at AWAITING_SEMINARS when a fresh message sends 1,5,6", () => {
+    const productionArtwork = buildProductionLikeArtworkSeminarOptions();
+    const stuck: WhatsAppConversationState = {
+      ...awaitingSeminars,
+      currentStep: "AWAITING_SEMINARS",
+      selectedSeminarIds: [],
+    };
+    const result = processRegistrationConversationTurn({
+      conversation: stuck,
+      message: { text: "1,5,6" },
+      seminarOptions: productionArtwork,
+      eventArtworkSeminarOptions: productionArtwork,
+      seminarDayCatalog: buildTestSeminarDayCatalog(productionArtwork),
+      waId: "919876543210",
+    });
+    expect(result.conversation.currentStep).toBe("AWAITING_SEMINAR_FINISH");
+    expect(result.conversation.selectedSeminarIds).toEqual([
+      "sem-2026-01",
+      "sem-2026-05",
+      "sem-2026-06",
+    ]);
+    expectFinishRegistrationActions(
+      result.actions,
+      WHATSAPP_SEMINAR_FINISH_SAVED_THREE
+    );
   });
 
   it("stale recovery clears selections and sends image", () => {

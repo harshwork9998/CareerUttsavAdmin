@@ -3,6 +3,9 @@ import { prisma } from "@/lib/server/prisma";
 
 export type InboundMessageClaimResult = "new" | "duplicate";
 
+// Follow-up: reprocess Meta retries when claim succeeded but processedAt is still null
+// (without allowing concurrent duplicate delivery while the first handler is active).
+
 function isUniqueConstraintError(error: unknown): boolean {
   return (
     error instanceof Prisma.PrismaClientKnownRequestError &&
