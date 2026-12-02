@@ -83,6 +83,12 @@ import {
   seminarSlotReductionMessage,
 } from "@/lib/seminar-allocation";
 import {
+  PARTNER_JOURNEY_NEW_SPOC,
+  linkRelationshipOwnerSpoc,
+  mergeSpocIntoList,
+  validateChapter1SpocFields,
+} from "@/lib/partner-journey-spoc";
+import {
   adminJourneyChapterAfterDeliverables,
   chapter6Continuation,
 } from "@/lib/seminar-admin";
@@ -123,7 +129,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-const NEW_SPOC = "__new__";
+const NEW_SPOC = PARTNER_JOURNEY_NEW_SPOC;
 const AUTO_SAVE_DELAY_MS = 1500;
 
 type DraftSaveStatus = "idle" | "pending" | "saved" | "error";
@@ -577,94 +583,45 @@ export function PartnerJourney({ partnerId }: { partnerId?: string }) {
 
   const ensureSpocLinked = async (options?: {
     requireComplete?: boolean;
-  }): Promise<
-    | {
-        ok: true;
-        spocId?: string;
-        organization: string;
-        managerName: string;
-        managerPhone: string;
-        managerEmail: string;
-      }
-    | { ok: false; error: string }
-  > => {
-    const name = managerName.trim();
-    const organization = spocOrganization.trim();
-    const phoneRaw = managerPhone.trim();
-    const email = managerEmail.trim();
-    const requireComplete = options?.requireComplete ?? false;
+  }) => {
+    const linked = await linkRelationshipOwnerSpoc(
+      {
+        spocChoice,
+        spocs,
+        managerName,
+        spocOrganization,
+        managerPhone,
+        managerEmail,
+        requireComplete: options?.requireComplete,
+      },
+      { createSpoc: (data) => spocsService.create(data) }
+    );
 
-    // Existing directory SPOC — link only; do not rewrite details from hidden fields.
-    if (spocChoice !== NEW_SPOC && spocs.some((s) => s.id === spocChoice)) {
+    if (!linked.ok) return linked;
+
+    if (linked.createdSpoc) {
+      const saved = linked.createdSpoc;
+      setSpocChoice(saved.id);
+      setManagerName(saved.name);
+      setSpocOrganization(saved.organization ?? "");
+      setManagerPhone(saved.phone);
+      setManagerEmail(saved.email);
+      queryClient.setQueryData<Spoc[]>(["spocs"], (old) =>
+        mergeSpocIntoList(old ?? [], saved)
+      );
+      void queryClient.invalidateQueries({ queryKey: ["spocs"] });
+    } else if (
+      spocChoice !== NEW_SPOC &&
+      spocs.some((s) => s.id === spocChoice)
+    ) {
       const selected = spocs.find((s) => s.id === spocChoice)!;
       setManagerName(selected.name);
       setSpocOrganization(selected.organization ?? "");
       setManagerPhone(selected.phone);
       setManagerEmail(selected.email);
-      return {
-        ok: true,
-        spocId: selected.id,
-        organization: selected.organization ?? "",
-        managerName: selected.name,
-        managerPhone: selected.phone,
-        managerEmail: selected.email,
-      };
     }
 
-    const complete = Boolean(name && organization && phoneRaw && email);
-    if (!complete) {
-      if (requireComplete) {
-        return {
-          ok: false,
-          error: "SPOC name, organization, phone, and email are required",
-        };
-      }
-      return {
-        ok: true,
-        spocId: undefined,
-        organization,
-        managerName: name,
-        managerPhone: phoneRaw,
-        managerEmail: email,
-      };
-    }
-
-    const phone = normalizeIndianMobileInput(phoneRaw);
-    if (!phone) {
-      return { ok: false, error: INDIAN_MOBILE_ERROR };
-    }
-
-    try {
-      const saved = await spocsService.create({
-        name,
-        organization,
-        phone,
-        email,
-      });
-      setSpocChoice(saved.id);
-      queryClient.setQueryData<Spoc[]>(["spocs"], (old) => {
-        const list = old ?? [];
-        const exists = list.some((s) => s.id === saved.id);
-        const next = exists
-          ? list.map((s) => (s.id === saved.id ? saved : s))
-          : [saved, ...list];
-        return next.sort((a, b) => a.name.localeCompare(b.name));
-      });
-      void queryClient.invalidateQueries({ queryKey: ["spocs"] });
-      return {
-        ok: true,
-        spocId: saved.id,
-        organization: saved.organization,
-        managerName: saved.name,
-        managerPhone: saved.phone,
-        managerEmail: saved.email,
-      };
-    } catch (error) {
-      return {
-        ok: false,
-        error: error instanceof Error ? error.message : "Could not save SPOC",
-      };
-    }
+    return linked;
   };
 
   const buildDraftData = ():
@@ -1111,11 +1068,18 @@ export function PartnerJourney({ partnerId }: { partnerId?: string }) {
       );
       if (phoneErr) next.secondary = phoneErr;
     }
-    if (!spocChoice) {
-      next.spoc = "Select a SPOC";
-    } else if (!spocs.some((s) => s.id === spocChoice)) {
-      next.spoc = "Select a SPOC";
-    }
+    Object.assign(
+      next,
+      validateChapter1SpocFields({
+        spocChoice,
+        spocs,
+        managerName,
+        spocOrganization,
+        managerPhone,
+        managerEmail,
+        previousManagerPhone: partner?.relationshipOwner?.managerPhone ?? "",
+      })
+    );
     if (applyFormErrors(setErrors, next)) return;
 
     const linked = await ensureSpocLinked({ requireComplete: true });
@@ -2358,6 +2322,7 @@ function ChapterPartnerDetails(props: {
                         : spoc.name}
                     </SelectItem>
                   ))}
+                  <SelectItem value={NEW_SPOC}>Create new SPOC</SelectItem>
                 </SelectContent>
               </Select>
               <FieldError message={props.errors.spoc} />
