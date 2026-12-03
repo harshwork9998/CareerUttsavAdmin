@@ -375,6 +375,60 @@ WhatsApp channel invite migration, post-registration QR timestamp, campaigns fou
 
 **Production-readiness:** code and disposable DB verification are **green**; production deploy, Meta approval, committed artifacts, and operator UI smoke remain **blockers** (§10).
 
+## 9l. Partner Portal performance optimization (3 December 2026)
+
+**Scope:** Admin + Partner — uncommitted local work only. **No deploy, commit, or production access.** Baseline from operator measurements (27 portal-enabled partners): full partner list ~513–590 ms / ~513 KB; auth-state ~343 ms; seminar catalog ~807–903 ms.
+
+**Admin (API):**
+- `GET /api/partner-portal/partners/[id]` — scoped portal DTO via `getPartnerPortalDtoForApi` (service auth; no password hash / CRM fields).
+- `POST /api/partner-portal/auth-state` — `getPartnerPortalAuthStateForApi` (minimal Prisma/JSON select; no full partner graph).
+- Seminar catalog — single request context (events, slim partner occupancy list, rosters); no duplicate full catalog reload after save.
+- Opt-in `[portal-perf]` when `CU_PORTAL_PERF_LOG=1` (`lib/server/portal-perf-log.ts`).
+
+**Partner:**
+- Hot paths use `syncPartnerFromAdmin` + `fetchAdminPartnerById` instead of `mergeAdminPartners` (dashboard GET/PATCH, login, uploads, document/speaker access). Full list retained only in `mergeAdminPartners()` for legacy callers (none on hot paths).
+- Submissions: `postAdminPortalSubmission` returns Admin partner DTO; route upserts store and returns `buildPartnerDashboardPayload` (no full sync).
+- Client: React Query `staleTime` 60s, `setQueryData` on PATCH success, per-action saving flags, thin refetch bar on background refresh.
+- Admin HTTP: `adminApiFetch` 30s timeout (no automatic retry on writes).
+
+**Deploy order:** **Admin first** (new GET on `[id]` + lean auth-state). Current production Partner remains compatible until Partner ships scoped sync. **No database migrations.**
+
+**Verify after deploy:** set `CU_PORTAL_PERF_LOG=1` on staging; repeat operator benchmark script (list vs GET `[id]`, auth-state, seminar-topics); confirm Partner dashboard no longer calls `GET /api/partner-portal/partners` per authenticated action.
+
+**Tests (local, run consolidated):** `npx vitest run` in Admin (incl. `partner-portal-auth-state.test.ts`, extended `p0-01-auth-routes` GET); Partner (`partner-store-sync.test.ts`, `portal-reliability.test.ts`).
+
+## 9j. Confirmed partner portal invitation audit (3 December 2026)
+
+**Scope:** read-only code audit (Admin + Partner). **No production query was run by Cursor.** Operator count (**21 confirmed partners**) is **OPERATOR-REPORTED**; verify with `scripts/audit-confirmed-partner-portal-invitations.sh` on EC2.
+
+**Initial invitation flow:** Admin Chapter 8 (`PartnerJourney`) → `POST /api/partners/:id/portal-access` — `generate_password`, `set_access`, `send_access_email` (`lib/server/partner-access-service.ts`). Email: `sendPartnerAccessEmail` / `buildPartnerAccessEmailContent` (subject pattern *You're Onboard! Let's Get {institution} Event-Ready*). Template includes portal URL, **login** (`portalLogin`), and **temporary password** in the message body only. Provider: `lib/email.ts` (`resend` default or `smtp` per `EMAIL_PROVIDER`).
+
+**Database (`partners`):** `portalLogin`, `portalLoginNormalized`, `portalInviteEmail`, `portalInviteEmailNormalized`, `portalInviteSentAt` (set only after provider **accepts** send), `portalPasswordHash` (scrypt — **not reversible**), `portalPasswordChangedAt`, `portalPasswordPromptSkippedAt`, `portalAccessEnabled`, `portalAuthVersion`. **No `lastLogin` on partners.** Closest activity: `partner_event_partnerships.partnerPortalLastActivityAt`.
+
+**Distinct from reminders:** `partner_communication_logs` stores `PANEL_DISCUSSION_DETAILS`, `SPEAKER_DETAILS_*`, `PENDING_ACTIONS_REMINDER`, `PARTICIPATION_READINESS` — **not** the access invitation. Follow-up after invite: `notifyAfterAccessAccepted` when seminars are confirmed.
+
+**Partner Portal:** login proxies to Admin `POST /api/partner-portal/login` → `authenticatePartnerPortalLogin` (`lib/partner-portal-auth.ts`). Password changed when `portalPasswordChangedAt` is set (reset or voluntary change). First-login prompt when hash exists and `portalPasswordChangedAt` is null.
+
+**Password recoverability:** **Not from DB.** Possible only from authorized copies: recipient mailbox, sent-mail archive, Resend dashboard (if `messageId` recovered from EC2 ` [partner-access-email] ` logs — logs **exclude** password plaintext). `POST /api/partners/welcome-email` is a **preview** builder only, not dispatch.
+
+**Operator script:** `scripts/audit-confirmed-partner-portal-invitations.sh` — read-only `psql` summary + per-partner table (IST timestamps, no secrets).
+
+## 9k. Custom temporary Partner Portal password — Chapter 8 (3 December 2026)
+
+**Scope:** Admin Chapter 8 (`features/partners/chapter-partner-invite.tsx`, `partner-journey.tsx`). **No migration.** **No production password changes** in this pass.
+
+**API:** `POST /api/partners/:id/portal-access` — existing `generate_password`, `set_access`, `send_access_email`; new **`save_password`** (`temporaryPassword`). Authorization unchanged: `requireAdminUser()` (Gate / Food Operators excluded).
+
+**Behavior:** Admins can type a temporary password (show/hide), **Save Password** (`savePartnerPortalPassword` → `portalTempPassword` / scrypt via `applyPartnerCredentialFields`). **Generate Password** still auto-saves a random secret. Replacing an existing hash increments `portalAuthVersion` (session invalidation), clears `portalPasswordChangedAt` / `portalPasswordPromptSkippedAt` (must change on next login). Confirm dialog before replace when a password is already set. **Save does not send email.** **Send Access Email** and **Copy Password** use the saved in-session plaintext only; UI blocks send/copy when draft ≠ saved. Send API verifies plaintext against stored scrypt (`verifyStoredPartnerPassword`). Validation: `lib/partner-portal-temporary-password.ts` (min 12, max 128).
+
+**Logging:** `[partner-portal-password]` — `partnerId`, `source` (`generated` | `manual`), `replacedExisting`, ISO timestamp — **no password**.
+
+**Security:** Password omitted from journey autosave snapshot (not in `buildDraftData`). Public partner DTO still omits hash/plaintext.
+
+**Tests (local):** `npx vitest run lib/partner-access-security.test.ts lib/partner-portal-temporary-password.test.ts` · `npm run build`.
+
+**Verify manually (staging):** Chapter 8 generate / manual save / validation errors / unsaved send block / email body matches saved password / old password fails login after replace / forced password change / operator role 403 on portal-access.
+
 ## 9i. Partner inline SPOC creation restored (2 December 2026)
 
 **Context:** Regression audit confirmed **`da81e57`** removed the **Create new SPOC** dropdown option while leaving `ensureSpocLinked` / `POST /api/spocs` intact. Not related to Batch 1 or Batch 2.

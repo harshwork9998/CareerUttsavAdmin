@@ -1,12 +1,13 @@
 import { NextResponse } from "next/server";
 
-import { partnerHasPortalPassword } from "@/lib/partner-credentials";
 import { requirePartnerPortalServiceAuth } from "@/lib/server/partner-portal-service-auth";
-import { getPartnerByIdForApi } from "@/lib/server/partner-service";
+import { getPartnerPortalAuthStateForApi } from "@/lib/server/partner-portal-auth-state";
+import { logPortalPerf } from "@/lib/server/portal-perf-log";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
+  const startedAt = performance.now();
   const unauthorized = requirePartnerPortalServiceAuth(request);
   if (unauthorized) return unauthorized;
 
@@ -22,19 +23,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const partner = await getPartnerByIdForApi(partnerId);
-  if (!partner) {
+  const state = await getPartnerPortalAuthStateForApi(partnerId);
+  if (!state) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
+  logPortalPerf("auth-state", startedAt);
   return NextResponse.json({
     ok: true,
-    partnerId: partner.id,
-    name: partner.name,
-    portalLogin: partner.portalLogin ?? "",
-    portalAccessEnabled: partner.portalAccessEnabled === true,
-    portalAuthVersion: partner.portalAuthVersion ?? 0,
-    portalPasswordChangedAt: partner.portalPasswordChangedAt ?? null,
-    hasPortalPassword: partnerHasPortalPassword(partner),
+    ...state,
   });
 }

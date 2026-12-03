@@ -21,9 +21,14 @@ import {
   findPrismaPartnersByPortalLogin,
   getPrismaPartnerById,
   listPrismaPartners,
+  listPrismaPartnersForSeminarOccupancy,
   prunePrismaPartnersForEventIds,
   updatePrismaPartner,
 } from "@/lib/server/partner-prisma-store";
+import {
+  isPartnerPortalActivated,
+  toPartnerPortalPartnerDto,
+} from "@/lib/server/partner-portal-dto";
 import {
   loadPartners,
   savePartners,
@@ -60,6 +65,35 @@ export async function getPartnerByIdForApi(id: string): Promise<Partner | null> 
     ? await getPrismaPartnerById(id)
     : loadPartners().find((row) => row.id === id) ?? null;
   return partner ? presentPartner(partner) : null;
+}
+
+export async function getPartnerPortalDtoForApi(id: string) {
+  const partner = await getPartnerByIdForApi(id);
+  if (!partner || !isPartnerPortalActivated(partner)) return null;
+  return toPartnerPortalPartnerDto(partner);
+}
+
+export async function listPartnersForSeminarOccupancyForApi(): Promise<Partner[]> {
+  if (isPrismaPartnerPersistence()) {
+    return listPrismaPartnersForSeminarOccupancy();
+  }
+  return loadPartners().map((partner) => ({
+    id: partner.id,
+    name: partner.name,
+    city: "",
+    state: "",
+    primaryContact: partner.primaryContact,
+    secondaryContact: partner.secondaryContact,
+    eventIds: partner.eventIds ?? [],
+    relationshipOwner: partner.relationshipOwner,
+    stage: partner.stage,
+    stageRemarks: [],
+    eventPartnerships: partner.eventPartnerships,
+    seminarSlotsConfirmedAt: partner.seminarSlotsConfirmedAt,
+    seminarSlotAssignments: partner.seminarSlotAssignments,
+    createdAt: partner.createdAt,
+    updatedAt: partner.updatedAt,
+  }));
 }
 
 export async function findPartnersByPortalLoginForApi(

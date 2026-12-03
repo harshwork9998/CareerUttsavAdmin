@@ -143,6 +143,72 @@ export async function listPrismaPartners(): Promise<Partner[]> {
   return enrichPartners(mapPrismaPartnersToApi(records));
 }
 
+/** Occupancy helpers only — no portal JSON blobs or contact fields. */
+export async function listPrismaPartnersForSeminarOccupancy(): Promise<Partner[]> {
+  const records = await prisma.partner.findMany({
+    select: {
+      id: true,
+      name: true,
+      seminarSlotsConfirmedAt: true,
+      eventPartnerships: {
+        select: {
+          eventId: true,
+          seminarSlotCount: true,
+          seminarSlotAssignments: {
+            select: {
+              seminarId: true,
+              slots: true,
+              seminarTitle: true,
+              confirmedAt: true,
+            },
+          },
+        },
+      },
+    },
+    orderBy: { id: "asc" },
+  });
+  return records.map((record) => {
+    const eventPartnerships = record.eventPartnerships.map((partnership) => ({
+      eventId: partnership.eventId,
+      deliverables: [],
+      seminarSlotCount: partnership.seminarSlotCount ?? 0,
+    }));
+    const seminarSlotAssignments = record.eventPartnerships.flatMap((partnership) =>
+      partnership.seminarSlotAssignments.map((assignment) => ({
+        eventId: partnership.eventId,
+        seminarId: assignment.seminarId,
+        slots: assignment.slots,
+        seminarTitle: assignment.seminarTitle ?? undefined,
+        confirmedAt: assignment.confirmedAt?.toISOString() ?? null,
+      }))
+    );
+    return {
+      id: record.id,
+      name: record.name,
+      city: "",
+      state: "",
+      primaryContact: { name: "", designation: "", phone: "", email: "" },
+      secondaryContact: { name: "", designation: "", phone: "", email: "" },
+      eventIds: eventPartnerships.map((row) => row.eventId),
+      relationshipOwner: {
+        organization: "",
+        managerName: "",
+        managerPhone: "",
+        managerEmail: "",
+      },
+      stage: "Confirmed",
+      stageRemarks: [],
+      eventPartnerships:
+        eventPartnerships.length > 0 ? eventPartnerships : undefined,
+      seminarSlotsConfirmedAt: record.seminarSlotsConfirmedAt?.toISOString(),
+      seminarSlotAssignments:
+        seminarSlotAssignments.length > 0 ? seminarSlotAssignments : undefined,
+      createdAt: "1970-01-01T00:00:00.000Z",
+      updatedAt: "1970-01-01T00:00:00.000Z",
+    } satisfies Partner;
+  });
+}
+
 export async function listPrismaPartnersByRelationshipSpocId(
   relationshipSpocId: string
 ): Promise<Partner[]> {

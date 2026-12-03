@@ -141,6 +141,7 @@ vi.mock("@/lib/server/partner-service", () => ({
   listPartnersForApi: vi.fn(async () => []),
   createPartnerForApi: vi.fn(),
   getPartnerByIdForApi: vi.fn(),
+  getPartnerPortalDtoForApi: vi.fn(),
   updatePartnerForApi: vi.fn(),
   deletePartnerForApi: vi.fn(),
   findPartnersByPortalLoginForApi: vi.fn(async () => []),
@@ -188,7 +189,10 @@ import {
   PATCH as partnerPatch,
 } from "@/app/api/partners/[id]/route";
 import { GET as partnerPortalPartnersGet } from "@/app/api/partner-portal/partners/route";
-import { PATCH as partnerPortalPartnerPatch } from "@/app/api/partner-portal/partners/[id]/route";
+import {
+  GET as partnerPortalPartnerGet,
+  PATCH as partnerPortalPartnerPatch,
+} from "@/app/api/partner-portal/partners/[id]/route";
 import { GET as partnerPortalEventsGet } from "@/app/api/partner-portal/events/route";
 import { POST as partnerPortalLoginPost } from "@/app/api/partner-portal/login/route";
 import { POST as eventsPost } from "@/app/api/events/route";
@@ -216,6 +220,8 @@ import {
 import { checkInRegistrationForApi } from "@/lib/server/registration-check-in";
 import {
   deletePartnerForApi,
+  getPartnerByIdForApi,
+  getPartnerPortalDtoForApi,
   listPartnersForApi,
   updatePartnerForApi,
 } from "@/lib/server/partner-service";
@@ -597,6 +603,37 @@ describe("P0-01 API authorization", () => {
       expect(partner).not.toHaveProperty("meetingNotes");
       expect(partner).toHaveProperty("portalLogin");
       expect(partner).toHaveProperty("eventPartnerships");
+    });
+
+    it("GET scoped portal partner without secret returns 401", async () => {
+      const response = await partnerPortalPartnerGet(
+        new Request("http://localhost/api/partner-portal/partners/partner-001"),
+        { params: Promise.resolve({ id: "partner-001" }) }
+      );
+      expect(response.status).toBe(401);
+      expect(getPartnerPortalDtoForApi).not.toHaveBeenCalled();
+    });
+
+    it("GET scoped portal partner returns portal DTO without full graph", async () => {
+      vi.mocked(getPartnerPortalDtoForApi).mockResolvedValueOnce({
+        id: "partner-001",
+        name: "Test University",
+        portalLogin: "partner@test.edu",
+        eventPartnerships: [],
+        seminarSlotAssignments: [],
+        portalDocuments: [],
+      } as Partner);
+      const response = await partnerPortalPartnerGet(
+        new Request("http://localhost/api/partner-portal/partners/partner-001", {
+          headers: serviceHeaders(),
+        }),
+        { params: Promise.resolve({ id: "partner-001" }) }
+      );
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as Record<string, unknown>;
+      expect(body.id).toBe("partner-001");
+      expect(body).not.toHaveProperty("totalAmount");
+      expect(getPartnerByIdForApi).not.toHaveBeenCalled();
     });
 
     it("PATCH portal partner with allowed fields succeeds", async () => {

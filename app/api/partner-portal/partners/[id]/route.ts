@@ -18,12 +18,30 @@ import { requirePartnerPortalServiceAuth } from "@/lib/server/partner-portal-ser
 import { listEventsForApi } from "@/lib/server/event-service";
 import {
   getPartnerByIdForApi,
+  getPartnerPortalDtoForApi,
   updatePartnerForApi,
 } from "@/lib/server/partner-service";
+import { logPortalPerf } from "@/lib/server/portal-perf-log";
 
 export const dynamic = "force-dynamic";
 
 type RouteContext = { params: Promise<{ id: string }> };
+
+/** Scoped Partner Portal DTO for a single activated partner. */
+export async function GET(request: Request, context: RouteContext) {
+  const startedAt = performance.now();
+  const authError = requirePartnerPortalServiceAuth(request);
+  if (authError) return authError;
+
+  const { id } = await context.params;
+  const dto = await getPartnerPortalDtoForApi(id);
+  if (!dto) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
+  logPortalPerf("partner-portal-get", startedAt, { partnerId: id });
+  return NextResponse.json(dto);
+}
 
 /** Partner Portal sync — allowlisted portal-owned fields only. */
 export async function PATCH(request: Request, context: RouteContext) {

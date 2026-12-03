@@ -1,9 +1,10 @@
 import { listEventsForApi } from "@/lib/server/event-service";
+import { logPortalPerf } from "@/lib/server/portal-perf-log";
 import { listSeminarRostersForApi } from "@/lib/server/seminar-roster-service";
 import { notifyConfirmedSeminarCommunications } from "@/lib/server/partner-communication-service";
 import {
   getPartnerByIdForApi,
-  listPartnersForApi,
+  listPartnersForSeminarOccupancyForApi,
   updatePartnerForApi,
   type PartnerWriteResult,
 } from "@/lib/server/partner-service";
@@ -18,17 +19,42 @@ export type SeminarTopicCatalogResult =
   | { ok: true; catalog: PartnerSeminarTopicCatalog }
   | { ok: false; status: number; error: string };
 
-async function catalogFor(partnerId: string): Promise<SeminarTopicCatalogResult> {
-  const partner = await getPartnerByIdForApi(partnerId);
-  if (!partner) return { ok: false, status: 404, error: "Not found" };
+type SeminarTopicSharedContext = {
+  events: Awaited<ReturnType<typeof listEventsForApi>>;
+  partners: Awaited<ReturnType<typeof listPartnersForSeminarOccupancyForApi>>;
+  rosters: Awaited<ReturnType<typeof listSeminarRostersForApi>>;
+};
+
+async function loadSeminarTopicSharedContext(): Promise<SeminarTopicSharedContext> {
   const [events, partners, rosters] = await Promise.all([
     listEventsForApi(),
-    listPartnersForApi(),
+    listPartnersForSeminarOccupancyForApi(),
     listSeminarRostersForApi(),
   ]);
+  return { events, partners, rosters };
+}
+
+function catalogForPartner(
+  partner: NonNullable<Awaited<ReturnType<typeof getPartnerByIdForApi>>>,
+  ctx: SeminarTopicSharedContext
+): PartnerSeminarTopicCatalog {
+  return buildPartnerSeminarTopicCatalog({
+    partner,
+    events: ctx.events,
+    partners: ctx.partners,
+    rosters: ctx.rosters,
+  });
+}
+
+async function catalogFor(partnerId: string): Promise<SeminarTopicCatalogResult> {
+  const startedAt = performance.now();
+  const partner = await getPartnerByIdForApi(partnerId);
+  if (!partner) return { ok: false, status: 404, error: "Not found" };
+  const ctx = await loadSeminarTopicSharedContext();
+  logPortalPerf("seminar-topic-catalog", startedAt, { partnerId });
   return {
     ok: true,
-    catalog: buildPartnerSeminarTopicCatalog({ partner, events, partners, rosters }),
+    catalog: catalogForPartner(partner, ctx),
   };
 }
 
@@ -42,21 +68,18 @@ export async function savePartnerSeminarTopics(
   partnerId: string,
   body: unknown
 ): Promise<SeminarTopicCatalogResult> {
+  const startedAt = performance.now();
   const parsed = readSeminarTopicSelection(body);
   if (!parsed.ok) return parsed;
 
   const partner = await getPartnerByIdForApi(partnerId);
   if (!partner) return { ok: false, status: 404, error: "Not found" };
-  const [events, partners, rosters] = await Promise.all([
-    listEventsForApi(),
-    listPartnersForApi(),
-    listSeminarRostersForApi(),
-  ]);
+  const ctx = await loadSeminarTopicSharedContext();
   const planned = planPartnerSeminarTopicWrite({
     partner,
-    events,
-    partners,
-    rosters,
+    events: ctx.events,
+    partners: ctx.partners,
+    rosters: ctx.rosters,
     topics: parsed.topics,
     confirm: parsed.confirm,
   });
@@ -67,9 +90,10 @@ export async function savePartnerSeminarTopics(
     seminarSlotsConfirmedAt: planned.seminarSlotsConfirmedAt,
   });
   if (!saved.ok) return saved;
+
   if (parsed.confirm) {
     try {
-      await notifyConfirmedSeminarCommunications(saved.partner, { events });
+      await notifyConfirmedSeminarCommunications(saved.partner, { events: ctx.events });
     } catch (error) {
       console.info("[partner-communication]", {
         partnerId,
@@ -78,5 +102,14 @@ export async function savePartnerSeminarTopics(
       });
     }
   }
-  return catalogFor(partnerId);
+
+  const partnersAfterSave = await listPartnersForSeminarOccupancyForApi();
+  logPortalPerf("seminar-topic-save", startedAt, { partnerId });
+  return {
+    ok: true,
+    catalog: catalogForPartner(saved.partner, {
+      ...ctx,
+      partners: partnersAfterSave,
+    }),
+  };
 }
