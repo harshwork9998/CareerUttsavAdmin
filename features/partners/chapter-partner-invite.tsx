@@ -1,12 +1,23 @@
 "use client";
 
+import { useState } from "react";
 import { motion } from "framer-motion";
-import { Copy, KeyRound, Mail, ShieldCheck } from "lucide-react";
+import { Copy, Eye, EyeOff, KeyRound, Mail, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   FieldError,
   fieldErrorClass,
@@ -18,6 +29,9 @@ import {
   PAPER,
   displayClass,
 } from "@/features/dashboard/dashboard-ui";
+import {
+  PARTNER_PORTAL_TEMP_PASSWORD_MIN_LENGTH,
+} from "@/lib/partner-portal-temporary-password";
 import { cn } from "@/lib/utils";
 
 export function ChapterPartnerInvite(props: {
@@ -25,26 +39,77 @@ export function ChapterPartnerInvite(props: {
   setInviteEmail: (value: string) => void;
   login: string;
   setLogin: (value: string) => void;
-  temporaryPassword: string;
+  temporaryPasswordDraft: string;
+  setTemporaryPasswordDraft: (value: string) => void;
+  savedTemporaryPassword: string;
+  passwordUnsaved: boolean;
   accessEnabled: boolean;
   passwordSet: boolean;
   passwordChangeRequired: boolean;
   onGeneratePassword: () => void;
+  onSavePassword: () => void;
   onSendEmail: () => void;
   onSetAccess: (enabled: boolean) => void;
   pending: boolean;
   errors: Record<string, string>;
   notice?: string;
 }) {
+  const [showPassword, setShowPassword] = useState(false);
+  const [replaceDialogOpen, setReplaceDialogOpen] = useState(false);
+  const [pendingReplaceAction, setPendingReplaceAction] = useState<
+    "generate" | "save" | null
+  >(null);
+
   const copyPassword = async () => {
-    if (!props.temporaryPassword) return;
+    if (!props.savedTemporaryPassword) {
+      toast.error("Save the password before copying");
+      return;
+    }
+    if (props.passwordUnsaved) {
+      toast.error("Save your edits before copying");
+      return;
+    }
     try {
-      await navigator.clipboard.writeText(props.temporaryPassword);
+      await navigator.clipboard.writeText(props.savedTemporaryPassword);
       toast.success("Temporary password copied");
     } catch {
       toast.error("Could not copy");
     }
   };
+
+  const runWithReplaceGuard = (action: "generate" | "save", run: () => void) => {
+    if (props.passwordSet) {
+      setPendingReplaceAction(action);
+      setReplaceDialogOpen(true);
+      return;
+    }
+    run();
+  };
+
+  const confirmReplace = () => {
+    const action = pendingReplaceAction;
+    setReplaceDialogOpen(false);
+    setPendingReplaceAction(null);
+    if (action === "generate") props.onGeneratePassword();
+    else if (action === "save") props.onSavePassword();
+  };
+
+  const handleSend = () => {
+    if (props.passwordUnsaved) {
+      toast.error("Save the password before sending the access email.");
+      return;
+    }
+    if (!props.savedTemporaryPassword) {
+      toast.error("Generate or save a password before sending.");
+      return;
+    }
+    props.onSendEmail();
+  };
+
+  const canSave =
+    props.temporaryPasswordDraft.trim().length >=
+      PARTNER_PORTAL_TEMP_PASSWORD_MIN_LENGTH &&
+    (props.passwordUnsaved || !props.passwordSet);
 
   return (
     <div className="space-y-6">
@@ -70,9 +135,9 @@ export function ChapterPartnerInvite(props: {
           Portal login
         </h3>
         <p className="mt-2 text-sm leading-relaxed" style={{ color: INK.secondary }}>
-          Generate a temporary password, copy it if you need it, and send the
-          access email from here. The current password cannot be shown again
-          after you leave this page.
+          Generate or enter a temporary password, save it, then send the access
+          email. The saved password is visible only in this session until you
+          leave the page.
         </p>
 
         <div className="mt-6 grid gap-4 lg:grid-cols-2">
@@ -155,17 +220,41 @@ export function ChapterPartnerInvite(props: {
             </div>
             <div className="mt-4 space-y-2">
               <Label>Temporary password</Label>
-              <Input
-                value={props.temporaryPassword}
-                readOnly
-                className="bg-white font-mono"
-                placeholder={
-                  props.passwordSet
-                    ? "Reset password to generate new credentials."
-                    : "Generate a password to show it once."
-                }
-              />
+              <div className="flex gap-2">
+                <Input
+                  type={showPassword ? "text" : "password"}
+                  value={props.temporaryPasswordDraft}
+                  onChange={(event) =>
+                    props.setTemporaryPasswordDraft(event.target.value)
+                  }
+                  className="bg-white font-mono"
+                  autoComplete="new-password"
+                  placeholder={`At least ${PARTNER_PORTAL_TEMP_PASSWORD_MIN_LENGTH} characters`}
+                />
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="icon"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                  onClick={() => setShowPassword((value) => !value)}
+                >
+                  {showPassword ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </Button>
+              </div>
               <FieldError message={props.errors.password} />
+              {props.passwordUnsaved ? (
+                <p className="text-xs font-medium" style={{ color: BRAND[700] }}>
+                  Unsaved changes — save before sending the access email.
+                </p>
+              ) : props.savedTemporaryPassword ? (
+                <p className="text-xs" style={{ color: INK.muted }}>
+                  Password saved and ready to send.
+                </p>
+              ) : null}
             </div>
           </div>
         </div>
@@ -175,14 +264,28 @@ export function ChapterPartnerInvite(props: {
             type="button"
             variant="outline"
             disabled={props.pending}
-            onClick={props.onGeneratePassword}
+            onClick={() =>
+              runWithReplaceGuard("generate", props.onGeneratePassword)
+            }
           >
             {props.passwordSet ? "Reset Password" : "Generate Password"}
           </Button>
           <Button
             type="button"
             variant="outline"
-            disabled={props.pending || !props.temporaryPassword}
+            disabled={props.pending || !canSave}
+            onClick={() => runWithReplaceGuard("save", props.onSavePassword)}
+          >
+            Save Password
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={
+              props.pending ||
+              !props.savedTemporaryPassword ||
+              props.passwordUnsaved
+            }
             onClick={() => void copyPassword()}
           >
             <Copy className="mr-2 h-4 w-4" />
@@ -190,8 +293,13 @@ export function ChapterPartnerInvite(props: {
           </Button>
           <Button
             type="button"
-            disabled={props.pending || !props.temporaryPassword || !props.accessEnabled}
-            onClick={props.onSendEmail}
+            disabled={
+              props.pending ||
+              !props.savedTemporaryPassword ||
+              props.passwordUnsaved ||
+              !props.accessEnabled
+            }
+            onClick={handleSend}
           >
             Send Access Email
           </Button>
@@ -212,11 +320,6 @@ export function ChapterPartnerInvite(props: {
             Enable Access
           </Button>
         </div>
-        {!props.temporaryPassword ? (
-          <p className="mt-3 text-xs" style={{ color: INK.muted }}>
-            Reset password to generate new credentials.
-          </p>
-        ) : null}
         {props.notice ? (
           <p className="mt-3 text-sm" style={{ color: INK.secondary }}>
             {props.notice}
@@ -230,10 +333,34 @@ export function ChapterPartnerInvite(props: {
             className="mt-0.5 h-3.5 w-3.5 shrink-0"
             style={{ color: BRAND[700] }}
           />
-          A temporary password must be changed on first login. Disabling access
-          signs the partner out.
+          A temporary password must be changed on first login. Replacing a
+          password signs the partner out. Saving does not send email.
         </div>
       </motion.section>
+
+      <AlertDialog open={replaceDialogOpen} onOpenChange={setReplaceDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Replace portal password?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will invalidate the previous password and end active partner
+              sessions. The partner must change the password on next login.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel
+              onClick={() => {
+                setPendingReplaceAction(null);
+              }}
+            >
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={confirmReplace}>
+              Replace password
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

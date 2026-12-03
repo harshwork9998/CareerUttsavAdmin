@@ -13,6 +13,7 @@ import { sendEmail } from "@/lib/email";
 import {
   generatePartnerPortalPassword,
   requestPartnerPasswordReset,
+  savePartnerPortalPassword,
   sendPartnerPortalAccessEmail,
   setPartnerPortalAccess,
 } from "@/lib/server/partner-access-service";
@@ -234,6 +235,78 @@ describe("login identity and access", () => {
 describe("admin access actions", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("persists a manual password with the same credential pipeline", async () => {
+    const existing = partner({ portalPasswordHash: undefined, portalAuthVersion: 1 });
+    const manual = "Manual-pass-12";
+    vi.mocked(getPartnerByIdForApi).mockResolvedValue(existing);
+    vi.mocked(updatePartnerForApi).mockImplementation(async (_id, patch) => ({
+      ok: true,
+      partner: applyPartnerCredentialFields(existing, patch),
+    }));
+
+    const result = await savePartnerPortalPassword(existing.id, manual);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.temporaryPassword).toBe(manual);
+    expect(result.partner.hasPortalPassword).toBe(true);
+    expect(result.partner.portalPasswordChangedAt).toBeUndefined();
+    expect(result.partner.portalAuthVersion).toBe(2);
+  });
+
+  it("rejects manual passwords shorter than the policy minimum", async () => {
+    vi.mocked(getPartnerByIdForApi).mockResolvedValue(partner());
+    const result = await savePartnerPortalPassword("partner-001", "short");
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.status).toBe(400);
+    expect(updatePartnerForApi).not.toHaveBeenCalled();
+  });
+
+  it("logs password persistence without the plaintext secret", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const existing = partner({
+      portalPasswordHash: hashPartnerPassword("Old-password-1"),
+      portalAuthVersion: 2,
+    });
+    vi.mocked(getPartnerByIdForApi).mockResolvedValue(existing);
+    vi.mocked(updatePartnerForApi).mockImplementation(async (_id, patch) => ({
+      ok: true,
+      partner: applyPartnerCredentialFields(existing, patch),
+    }));
+
+    const manual = "Manual-pass-12";
+    await savePartnerPortalPassword(existing.id, manual);
+    const logged = info.mock.calls.map((call) => JSON.stringify(call)).join("\n");
+    expect(logged).toContain("[partner-portal-password]");
+    expect(logged).toContain('"replacedExisting":true');
+    expect(logged).not.toContain(manual);
+    info.mockRestore();
+  });
+
+  it("blocks access email when the supplied password does not match the saved hash", async () => {
+    const stored = "Temp-value-12";
+    const current = applyPartnerCredentialFields(partner({ portalAccessEnabled: true }), {
+      portalTempPassword: stored,
+    });
+    vi.mocked(getPartnerByIdForApi).mockResolvedValue(current);
+    vi.mocked(findPartnersByPortalLoginForApi).mockResolvedValue([current]);
+    vi.mocked(updatePartnerForApi).mockImplementation(async (_id, patch) => ({
+      ok: true,
+      partner: applyPartnerCredentialFields(current, patch),
+    }));
+
+    const result = await sendPartnerPortalAccessEmail({
+      partnerId: current.id,
+      temporaryPassword: "Unsaved-draft-1",
+      portalLogin: "dean@example.edu",
+      portalInviteEmail: "office@example.edu",
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toContain("Save the password");
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 
   it("returns a one-time password and a hash, not the plaintext record", async () => {

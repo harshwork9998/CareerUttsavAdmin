@@ -3,6 +3,9 @@ import {
   verifyStoredPartnerPassword,
 } from "@/lib/partner-credentials";
 import { isPartnerPasswordHash } from "@/lib/partner-password";
+import {
+  validatePartnerPortalTemporaryPassword,
+} from "@/lib/partner-portal-temporary-password";
 import { generateTemporaryPassword } from "@/lib/partner-temp-password";
 import { toPublicPartner, type PublicPartner } from "@/lib/partner-credentials";
 import {
@@ -42,25 +45,72 @@ function publicPartner(partner: Partner): PublicPartner {
   return toPublicPartner(partner);
 }
 
-export async function generatePartnerPortalPassword(
-  partnerId: string
+function logPartnerPortalPasswordPersisted(input: {
+  partnerId: string;
+  source: "generated" | "manual";
+  replacedExisting: boolean;
+}): void {
+  console.info("[partner-portal-password]", {
+    partnerId: input.partnerId,
+    source: input.source,
+    replacedExisting: input.replacedExisting,
+    at: new Date().toISOString(),
+  });
+}
+
+async function persistPartnerPortalTemporaryPassword(
+  partnerId: string,
+  temporaryPassword: string,
+  source: "generated" | "manual"
 ): Promise<PortalAccessActionResult> {
+  const validated = validatePartnerPortalTemporaryPassword(temporaryPassword);
+  if (!validated.ok) {
+    return { ok: false, status: 400, error: validated.error };
+  }
+
   const existing = await getPartnerByIdForApi(partnerId);
   if (!existing) return { ok: false, status: 404, error: "Not found" };
 
-  const temporaryPassword = generateTemporaryPassword();
+  const replacedExisting = isPartnerPasswordHash(existing.portalPasswordHash);
   const saved = await updatePartnerForApi(partnerId, {
-    portalTempPassword: temporaryPassword,
+    portalTempPassword: validated.value,
     portalPasswordChangedAt: undefined,
     portalPasswordPromptSkippedAt: undefined,
   });
   if (!saved.ok) return saved;
 
+  logPartnerPortalPasswordPersisted({
+    partnerId,
+    source,
+    replacedExisting,
+  });
+
   return {
     ok: true,
     partner: publicPartner(saved.partner),
-    temporaryPassword,
+    temporaryPassword: validated.value,
   };
+}
+
+export async function generatePartnerPortalPassword(
+  partnerId: string
+): Promise<PortalAccessActionResult> {
+  return persistPartnerPortalTemporaryPassword(
+    partnerId,
+    generateTemporaryPassword(),
+    "generated"
+  );
+}
+
+export async function savePartnerPortalPassword(
+  partnerId: string,
+  temporaryPassword: string
+): Promise<PortalAccessActionResult> {
+  return persistPartnerPortalTemporaryPassword(
+    partnerId,
+    temporaryPassword,
+    "manual"
+  );
 }
 
 export async function setPartnerPortalAccess(
@@ -105,12 +155,9 @@ export async function sendPartnerPortalAccessEmail(input: {
   if (existing.portalAccessEnabled !== true) {
     return { ok: false, status: 400, error: "Enable Partner Portal access before sending." };
   }
-  if (temporaryPassword.length < 12) {
-    return {
-      ok: false,
-      status: 400,
-      error: "Reset password to generate new credentials.",
-    };
+  const validated = validatePartnerPortalTemporaryPassword(temporaryPassword);
+  if (!validated.ok) {
+    return { ok: false, status: 400, error: validated.error };
   }
 
   const loginOwner = await findPartnersByPortalLoginForApi(login);
@@ -130,11 +177,12 @@ export async function sendPartnerPortalAccessEmail(input: {
   }
 
   const current = identitySaved.partner;
-  if (!verifyStoredPartnerPassword(current, temporaryPassword)) {
+  const passwordForSend = validated.value;
+  if (!verifyStoredPartnerPassword(current, passwordForSend)) {
     return {
       ok: false,
       status: 400,
-      error: "Reset password to generate new credentials.",
+      error: "Save the password before sending the access email.",
     };
   }
 
@@ -144,7 +192,7 @@ export async function sendPartnerPortalAccessEmail(input: {
       to: inviteEmail,
       partnerName: current.name,
       login,
-      temporaryPassword,
+      temporaryPassword: passwordForSend,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Email send failed";

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { requireAdminUser } from "@/lib/server/admin-auth";
 import {
   generatePartnerPortalPassword,
+  savePartnerPortalPassword,
   sendPartnerPortalAccessEmail,
   setPartnerPortalAccess,
 } from "@/lib/server/partner-access-service";
@@ -31,6 +32,17 @@ export async function POST(request: Request, context: RouteContext) {
 
   if (body.action === "generate_password") {
     const result = await generatePartnerPortalPassword(id);
+    if (!result.ok) {
+      return NextResponse.json({ error: result.error }, { status: result.status });
+    }
+    return NextResponse.json(result);
+  }
+
+  if (body.action === "save_password") {
+    const result = await savePartnerPortalPassword(
+      id,
+      typeof body.temporaryPassword === "string" ? body.temporaryPassword : ""
+    );
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }

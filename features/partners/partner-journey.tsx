@@ -371,7 +371,8 @@ export function PartnerJourney({ partnerId }: { partnerId?: string }) {
   const [discountAmount, setDiscountAmount] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
   const [portalLogin, setPortalLogin] = useState("");
-  const [tempPassword, setTempPassword] = useState("");
+  const [temporaryPasswordDraft, setTemporaryPasswordDraft] = useState("");
+  const [savedTemporaryPassword, setSavedTemporaryPassword] = useState("");
   const [accessNotice, setAccessNotice] = useState("");
   const [notProceedingOpen, setNotProceedingOpen] = useState(false);
   const [notProceedingReason, setNotProceedingReason] = useState("");
@@ -435,7 +436,8 @@ export function PartnerJourney({ partnerId }: { partnerId?: string }) {
       partner.portalInviteEmail || partner.primaryContact.email || ""
     );
     setPortalLogin(resolvePortalLogin(partner));
-    setTempPassword("");
+    setTemporaryPasswordDraft("");
+    setSavedTemporaryPassword("");
     setAccessNotice("");
   }, [partner?.id, partnerQuery.isSuccess, spocsQuery.isSuccess, spocsQuery.data]);
 
@@ -879,7 +881,6 @@ export function PartnerJourney({ partnerId }: { partnerId?: string }) {
         discountAmount,
         inviteEmail,
         portalLogin,
-        tempPassword,
       }),
     [
       chapter,
@@ -903,9 +904,11 @@ export function PartnerJourney({ partnerId }: { partnerId?: string }) {
       discountAmount,
       inviteEmail,
       portalLogin,
-      tempPassword,
     ]
   );
+
+  const portalPasswordUnsaved =
+    temporaryPasswordDraft.trim() !== savedTemporaryPassword.trim();
 
   useEffect(() => {
     if (isExplicitSaveRef.current) return;
@@ -1486,9 +1489,16 @@ export function PartnerJourney({ partnerId }: { partnerId?: string }) {
       partnersService.portalAccess(partner!.id, body),
     onSuccess: (result, variables) => {
       persistCache(result.partner);
-      if (result.temporaryPassword) {
-        setTempPassword(result.temporaryPassword);
-        setAccessNotice("Temporary password is visible only until you leave this page.");
+      if (
+        result.temporaryPassword &&
+        (variables.action === "generate_password" ||
+          variables.action === "save_password")
+      ) {
+        setTemporaryPasswordDraft(result.temporaryPassword);
+        setSavedTemporaryPassword(result.temporaryPassword);
+        setAccessNotice(
+          "Temporary password is visible only until you leave this page."
+        );
       }
       if (variables.action === "send_access_email") {
         if (result.emailAccepted) {
@@ -1502,9 +1512,19 @@ export function PartnerJourney({ partnerId }: { partnerId?: string }) {
           toast.error("Access email was not sent");
         }
       } else if (variables.action === "set_access") {
-        toast.success(variables.enabled ? "Partner access enabled" : "Partner access disabled");
+        toast.success(
+          variables.enabled ? "Partner access enabled" : "Partner access disabled"
+        );
       } else if (variables.action === "generate_password") {
-        toast.success("Temporary password generated");
+        toast.success("Temporary password generated and saved");
+      } else if (variables.action === "save_password") {
+        toast.success("Temporary password saved");
+        setErrors((prev) => {
+          if (!prev.password) return prev;
+          const next = { ...prev };
+          delete next.password;
+          return next;
+        });
       }
     },
     onError: (error: Error) => {
@@ -1587,7 +1607,8 @@ export function PartnerJourney({ partnerId }: { partnerId?: string }) {
             : "")
       );
       setPortalLogin(resolvePortalLogin(partner));
-      setTempPassword("");
+      setTemporaryPasswordDraft("");
+      setSavedTemporaryPassword("");
       setAccessNotice("");
     }
 
@@ -1906,7 +1927,18 @@ export function PartnerJourney({ partnerId }: { partnerId?: string }) {
                     setInviteEmail={setInviteEmail}
                     login={portalLogin}
                     setLogin={setPortalLogin}
-                    temporaryPassword={tempPassword}
+                    temporaryPasswordDraft={temporaryPasswordDraft}
+                    setTemporaryPasswordDraft={(value) => {
+                      setTemporaryPasswordDraft(value);
+                      setErrors((prev) => {
+                        if (!prev.password) return prev;
+                        const next = { ...prev };
+                        delete next.password;
+                        return next;
+                      });
+                    }}
+                    savedTemporaryPassword={savedTemporaryPassword}
+                    passwordUnsaved={portalPasswordUnsaved}
                     accessEnabled={partner.portalAccessEnabled === true}
                     passwordSet={Boolean(partner.hasPortalPassword)}
                     passwordChangeRequired={
@@ -1918,10 +1950,16 @@ export function PartnerJourney({ partnerId }: { partnerId?: string }) {
                     onGeneratePassword={() =>
                       accessMutation.mutate({ action: "generate_password" })
                     }
+                    onSavePassword={() =>
+                      accessMutation.mutate({
+                        action: "save_password",
+                        temporaryPassword: temporaryPasswordDraft,
+                      })
+                    }
                     onSendEmail={() =>
                       accessMutation.mutate({
                         action: "send_access_email",
-                        temporaryPassword: tempPassword,
+                        temporaryPassword: savedTemporaryPassword,
                         portalLogin: portalLogin.trim().toLowerCase(),
                         portalInviteEmail: inviteEmail.trim(),
                       })
