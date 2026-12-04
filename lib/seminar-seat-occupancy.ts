@@ -52,6 +52,64 @@ export function isPanelistSeatOccupied(input: {
   );
 }
 
+export type PanelistSeatDotOccupancy = {
+  capacity: number;
+  filled: number;
+  occupied: boolean[];
+};
+
+/** Per-seat occupancy for sidebar indicators (panelist capacity only; excludes moderator). */
+export function panelistSeatDotOccupancy(input: {
+  roster: SeminarSessionRoster | null;
+  eventId: string;
+  seminarId: string;
+  panelistSlots: number | null | undefined;
+  partners: readonly Partner[];
+}): PanelistSeatDotOccupancy | null {
+  if (
+    input.panelistSlots == null ||
+    !Number.isInteger(input.panelistSlots) ||
+    input.panelistSlots < 0
+  ) {
+    return null;
+  }
+  const capacity = input.panelistSlots;
+  if (capacity === 0) {
+    return { capacity: 0, filled: 0, occupied: [] };
+  }
+
+  const merged = mergedRosterForOccupancy({
+    roster: input.roster,
+    eventId: input.eventId,
+    seminarId: input.seminarId,
+    panelistSlots: capacity,
+    partners: input.partners,
+  });
+  const blocks = buildPartnerSeatBlocks(
+    input.partners,
+    input.eventId,
+    input.seminarId,
+    capacity
+  );
+
+  const occupied: boolean[] = [];
+  let filled = 0;
+  for (let seatIndex = 0; seatIndex < capacity; seatIndex += 1) {
+    const speaker =
+      merged.panelists.find((row) => (row.seatIndex ?? -1) === seatIndex) ??
+      null;
+    const isOccupied = isPanelistSeatOccupied({
+      seatIndex,
+      blocks,
+      speaker,
+    });
+    occupied.push(isOccupied);
+    if (isOccupied) filled += 1;
+  }
+
+  return { capacity, filled, occupied };
+}
+
 export function mergedRosterForOccupancy(input: {
   roster: SeminarSessionRoster | null;
   eventId: string;

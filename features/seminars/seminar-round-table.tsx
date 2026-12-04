@@ -202,7 +202,7 @@ export function SeminarRoundTable({
             !isMod && meta?.confirmation
               ? meta.confirmation === "Confirmed"
                 ? "Confirmed"
-                : "Pending"
+                : "Pending confirmation"
               : !isMod && meta?.awaitingSpeaker && meta.partnerName
                 ? "Partner seat"
                 : null;

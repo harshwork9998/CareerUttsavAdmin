@@ -54,6 +54,9 @@ import {
 import { AdminSeminarSpeakerPhotoField } from "@/features/seminars/admin-seminar-speaker-photo";
 import { SeminarRoundTable } from "@/features/seminars/seminar-round-table";
 import { SeminarPartnerActions } from "@/features/seminars/seminar-partner-actions";
+import { SeminarSidebarSeatDots } from "@/features/seminars/seminar-sidebar-seat-dots";
+import { SeminarSpeakersPanel } from "@/features/seminars/seminar-speakers-panel";
+import { panelistSeatDotOccupancy } from "@/lib/seminar-seat-occupancy";
 import { adminListsSeminar } from "@/lib/seminar-admin";
 import { cn, generateId } from "@/lib/utils";
 import type {
@@ -241,6 +244,26 @@ export function SeminarsView() {
         .join("|"),
     [partners]
   );
+
+  const sidebarSeatDotsByKey = useMemo(() => {
+    const map = new Map<
+      string,
+      ReturnType<typeof panelistSeatDotOccupancy>
+    >();
+    for (const row of filteredRows) {
+      map.set(
+        row.key,
+        panelistSeatDotOccupancy({
+          roster: row.roster,
+          eventId: row.event.id,
+          seminarId: row.seminar.id,
+          panelistSlots: row.seminar.panelistSlots,
+          partners,
+        })
+      );
+    }
+    return map;
+  }, [filteredRows, partners, partnersSyncKey]);
 
   const lastHydratedKeyRef = useRef<string | null>(null);
   const lastSessionKeyRef = useRef<string | null>(null);
@@ -730,6 +753,17 @@ export function SeminarsView() {
                         {row.event.city} · {formatDay(row.seminar.date)} ·{" "}
                         {seminarHallLabel(row.seminar.hall)}
                       </p>
+                      {(() => {
+                        const dots = sidebarSeatDotsByKey.get(row.key);
+                        if (!dots || dots.capacity <= 0) return null;
+                        return (
+                          <SeminarSidebarSeatDots
+                            occupied={dots.occupied}
+                            filled={dots.filled}
+                            capacity={dots.capacity}
+                          />
+                        );
+                      })()}
                     </button>
                   );
                 })}
@@ -895,45 +929,26 @@ export function SeminarsView() {
                         />
                       </div>
 
-                      <div
-                        className="rounded-[24px] border p-4"
-                        style={{
-                          borderColor: LINE.subtle,
-                          background: PAPER.surface,
-                        }}
-                      >
-                        <p
-                          className="text-[11px] font-semibold tracking-[0.14em] uppercase"
-                          style={{ color: INK.muted }}
-                        >
-                          Session brief
-                        </p>
-                        <div className="mt-3 space-y-3">
-                          <div className="space-y-1.5">
-                            <Label>Topic brief</Label>
-                            <Textarea
-                              rows={3}
-                              value={draft.topicBrief ?? ""}
-                              onChange={(e) =>
-                                setDraft({
-                                  ...draft,
-                                  topicBrief: e.target.value,
-                                })
-                              }
-                            />
-                          </div>
-                          <div className="space-y-1.5">
-                            <Label>Internal notes</Label>
-                            <Textarea
-                              rows={2}
-                              value={draft.notes ?? ""}
-                              onChange={(e) =>
-                                setDraft({ ...draft, notes: e.target.value })
-                              }
-                            />
-                          </div>
-                        </div>
-                      </div>
+                      <SeminarSpeakersPanel
+                        eventId={active.event.id}
+                        seminarId={active.seminar.id}
+                        moderator={draft.moderator}
+                        panelistSeats={panelistSeats}
+                        totalSlots={activePanelistSlots}
+                        partnerBlocks={partnerBlocks}
+                        seatMeta={seatMeta}
+                        topicBrief={draft.topicBrief ?? ""}
+                        notes={draft.notes ?? ""}
+                        selectedSpeakerId={selectedSpeakerId}
+                        onTopicBriefChange={(value) =>
+                          setDraft({ ...draft, topicBrief: value })
+                        }
+                        onNotesChange={(value) =>
+                          setDraft({ ...draft, notes: value })
+                        }
+                        onSelectModerator={ensureModerator}
+                        onSelectPanelistSeat={openPanelistSeat}
+                      />
                     </div>
 
                     <Dialog

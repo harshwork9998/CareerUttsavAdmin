@@ -375,6 +375,18 @@ WhatsApp channel invite migration, post-registration QR timestamp, campaigns fou
 
 **Production-readiness:** code and disposable DB verification are **green**; production deploy, Meta approval, committed artifacts, and operator UI smoke remain **blockers** (§10).
 
+## 9m. Admin Seminar Management enhancements (4 December 2026)
+
+**Scope:** Admin only — local, uncommitted. No migration.
+
+**UI:** Session sidebar shows per-seminar panel seat dots (`filled/capacity`) from `panelistSeatDotOccupancy` (unified occupancy, no extra API). Right column **Speakers** cards replace primary Session Brief; topic brief and internal notes moved to a collapsed `<details>` section (same save path via **Save roster**).
+
+**Pending on stage (BMS-class cases):** Sub-label **Pending confirmation** means `seminarSlotAssignments[].confirmedAt` is empty — topic not partner-confirmed — **not** incomplete speaker fields. Speaker details can be complete while assignment stays pending until **Confirm Topics** in the portal. No auto-confirm when speakers are submitted.
+
+**LinkedIn:** `mergeRosterWithPartnerSeats` / `speakerFromPartnerBlock` now map `portalSeminarSpeakers[].linkedinProfile` into `SeminarSpeaker.linkedinProfile` for the admin edit dialog.
+
+**Tests:** `lib/seminar-partner-seats.linkedin.test.ts`, `lib/seminar-stage-pending.test.ts`, `lib/seminar-seat-occupancy.test.ts` (dots).
+
 ## 9l. Partner Portal performance optimization (3 December 2026)
 
 **Scope:** Admin + Partner — uncommitted local work only. **No deploy, commit, or production access.** Baseline from operator measurements (27 portal-enabled partners): full partner list ~513–590 ms / ~513 KB; auth-state ~343 ms; seminar catalog ~807–903 ms.

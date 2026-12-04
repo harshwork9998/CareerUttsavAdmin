@@ -118,6 +118,7 @@ function speakerFromPartnerBlock(block: PartnerSeatBlock): SeminarSpeaker {
     designation: portal?.designation,
     contact: portalContact(portal),
     introduction: portal?.introduction,
+    linkedinProfile: portal?.linkedinProfile?.trim() || undefined,
     photoUrl: portal?.photoUrl?.trim() || undefined,
     photoStorageProvider: portal?.photoStorageProvider,
     photoStorageBucket: portal?.photoStorageBucket,
@@ -178,6 +179,10 @@ export function mergeRosterWithPartnerSeats(
       designation: portal?.designation || existing?.designation,
       contact: portalContact(portal) || existing?.contact,
       introduction: portal?.introduction || existing?.introduction,
+      linkedinProfile:
+        portal?.linkedinProfile?.trim() ||
+        existing?.linkedinProfile?.trim() ||
+        undefined,
       photoUrl: portal?.photoUrl?.trim() || existing?.photoUrl,
       photoStorageProvider: portal?.photoStorageProvider || existing?.photoStorageProvider,
       photoStorageBucket: portal?.photoStorageBucket || existing?.photoStorageBucket,

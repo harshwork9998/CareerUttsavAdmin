@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   computeSeminarSeatOccupancy,
   isPanelistSeatOccupied,
+  panelistSeatDotOccupancy,
 } from "@/lib/seminar-seat-occupancy";
 import type { Partner, SeminarSessionRoster } from "@/types";
 
@@ -84,5 +85,20 @@ describe("seminar seat occupancy", () => {
         speaker: { name: "", organization: "Jain University", partnerId: "p1" },
       })
     ).toBe(true);
+  });
+
+  it("builds sidebar dot flags aligned with unified occupancy", () => {
+    const dots = panelistSeatDotOccupancy({
+      roster: null,
+      eventId: "evt-1",
+      seminarId: "sem-1",
+      panelistSlots: 4,
+      partners: [partner],
+    });
+    expect(dots).toEqual({
+      capacity: 4,
+      filled: 1,
+      occupied: [true, false, false, false],
+    });
   });
 });
