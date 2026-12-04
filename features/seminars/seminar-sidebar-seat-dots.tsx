@@ -1,4 +1,4 @@
-import { INK, LINE } from "@/features/dashboard/dashboard-ui";
+import { INK } from "@/features/dashboard/dashboard-ui";
 
 export function SeminarSidebarSeatDots({
   occupied,
@@ -11,24 +11,29 @@ export function SeminarSidebarSeatDots({
 }) {
   if (capacity <= 0) return null;
 
+  const navy = INK.primary;
+
   return (
     <div
-      className="mt-2 flex flex-wrap items-center gap-1.5"
+      className="mt-2 flex flex-wrap items-center gap-2"
       aria-label={`${filled} of ${capacity} panel seats filled`}
     >
-      <span className="inline-flex items-center gap-0.5">
+      <span className="inline-flex items-center gap-1.5">
         {occupied.map((isFilled, index) => (
           <span
             key={index}
-            className="h-2 w-2 rounded-full"
+            className="h-[19px] w-[19px] shrink-0 rounded-full"
             style={{
-              background: isFilled ? INK.secondary : "transparent",
-              border: `1px solid ${isFilled ? INK.secondary : LINE.strong}`,
+              background: isFilled ? navy : "transparent",
+              border: isFilled
+                ? `2px solid ${navy}`
+                : `2px solid ${INK.secondary}`,
+              boxSizing: "border-box",
             }}
           />
         ))}
       </span>
-      <span className="text-[10px] font-medium" style={{ color: INK.muted }}>
+      <span className="text-xs font-semibold" style={{ color: INK.muted }}>
         {filled}/{capacity} filled
       </span>
     </div>

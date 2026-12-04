@@ -184,28 +184,28 @@ export function SeminarRoundTable({
           const speaker = seat.speaker;
           const empty = !speaker;
           const selected = Boolean(speaker && selectedId === speaker.id);
-          const stageLabel = speakerStageLabel({
-            name: speaker?.name,
-            organization: speaker?.organization,
-            partnerReserveLabel:
-              meta?.awaitingSpeaker && meta.partnerName
-                ? `${meta.partnerName} (reserved)`
-                : null,
-          });
           const name = isMod
-            ? stageLabel || "Moderator"
-            : stageLabel ||
+            ? speaker?.name?.trim() ||
+              speakerStageLabel({
+                name: speaker?.name,
+                organization: speaker?.organization,
+              }) ||
+              "Moderator"
+            : speaker?.name?.trim() ||
               (meta?.awaitingSpeaker && meta.partnerName
-                ? `${meta.partnerName} (reserved)`
-                : `Seat ${seat.index + 1}`);
-          const subLabel =
-            !isMod && meta?.confirmation
-              ? meta.confirmation === "Confirmed"
-                ? "Confirmed"
-                : "Pending confirmation"
-              : !isMod && meta?.awaitingSpeaker && meta.partnerName
-                ? "Partner seat"
-                : null;
+                ? meta.partnerName
+                : blocked && meta?.partnerName
+                  ? meta.partnerName
+                  : `Seat ${seat.index + 1}`);
+
+          const institutionLine = !isMod
+            ? blocked && meta?.partnerName
+              ? meta.partnerName.trim()
+              : speaker?.organization?.trim() || null
+            : null;
+          const showInstitution = Boolean(
+            institutionLine && institutionLine !== name
+          );
 
           return (
             <button
@@ -254,17 +254,19 @@ export function SeminarRoundTable({
                 )}
               </span>
               <span
-                className="max-w-[80px] truncate text-center text-[10px] font-medium leading-tight"
-                style={{ color: empty && !blocked ? INK.muted : INK.secondary }}
+                className="max-w-[6.5rem] text-center text-[10px] font-semibold leading-snug line-clamp-2"
+                style={{ color: empty && !blocked ? INK.muted : INK.primary }}
+                title={name}
               >
                 {name}
               </span>
-              {subLabel ? (
+              {showInstitution && institutionLine ? (
                 <span
-                  className="max-w-[80px] truncate text-center text-[9px] font-semibold leading-tight"
-                  style={{ color: BRASS[700] }}
+                  className="max-w-[6.5rem] text-center text-[9px] font-medium leading-snug line-clamp-2"
+                  style={{ color: INK.muted }}
+                  title={institutionLine}
                 >
-                  {subLabel}
+                  {institutionLine}
                 </span>
               ) : null}
             </button>

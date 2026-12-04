@@ -381,7 +381,7 @@ WhatsApp channel invite migration, post-registration QR timestamp, campaigns fou
 
 **UI:** Session sidebar shows per-seminar panel seat dots (`filled/capacity`) from `panelistSeatDotOccupancy` (unified occupancy, no extra API). Right column **Speakers** cards replace primary Session Brief; topic brief and internal notes moved to a collapsed `<details>` section (same save path via **Save roster**).
 
-**Pending on stage (BMS-class cases):** Sub-label **Pending confirmation** means `seminarSlotAssignments[].confirmedAt` is empty — topic not partner-confirmed — **not** incomplete speaker fields. Speaker details can be complete while assignment stays pending until **Confirm Topics** in the portal. No auto-confirm when speakers are submitted.
+**Pending on stage (BMS-class cases):** `seminarSlotAssignments[].confirmedAt` empty means topic not partner-confirmed — **not** incomplete speaker fields (speaker package can be complete first). Stage no longer shows Pending/Confirmed labels; confirmation workflow unchanged. Panelists show institution under name (partner name or saved `organization`).
 
 **LinkedIn:** `mergeRosterWithPartnerSeats` / `speakerFromPartnerBlock` now map `portalSeminarSpeakers[].linkedinProfile` into `SeminarSpeaker.linkedinProfile` for the admin edit dialog.
 
