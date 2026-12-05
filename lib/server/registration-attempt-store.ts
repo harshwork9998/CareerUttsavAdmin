@@ -182,6 +182,32 @@ export async function listRegistrationAttempts(input?: {
   return records.map(mapPrismaAttempt);
 }
 
+export async function listInProgressRegistrationAttemptsForPhone(input: {
+  eventId: string;
+  phoneLast10: string;
+}): Promise<RegistrationAttemptRecord[]> {
+  const phoneLast10 = input.phoneLast10.trim();
+  if (phoneLast10.length < 10) return [];
+  if (!isPrismaRegistrationPersistence()) {
+    return withAttemptLock(() =>
+      readJsonAttempts().filter(
+        (row) =>
+          row.status === "IN_PROGRESS" &&
+          row.eventId === input.eventId &&
+          row.phoneLast10 === phoneLast10
+      )
+    );
+  }
+  const records = await prisma.registrationAttempt.findMany({
+    where: {
+      status: "IN_PROGRESS",
+      eventId: input.eventId,
+      phoneLast10,
+    },
+  });
+  return records.map(mapPrismaAttempt);
+}
+
 async function findInProgressWhatsApp(
   client: AttemptClient,
   input: { eventId: string; waId: string; phoneLast10: string | null }

@@ -2,6 +2,7 @@ export const REGISTRATION_SOURCES = [
   "WHATSAPP",
   "WEBSITE",
   "DIRECT_ENTRY",
+  "TELEPHONY",
   "UNKNOWN",
 ] as const;
 
@@ -11,6 +12,7 @@ export const REGISTRATION_SOURCE_LABELS: Record<RegistrationSource, string> = {
   WHATSAPP: "WhatsApp",
   WEBSITE: "Website",
   DIRECT_ENTRY: "Direct Entry",
+  TELEPHONY: "Telephony",
   UNKNOWN: "Unknown",
 };
 

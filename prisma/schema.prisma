@@ -41,12 +41,14 @@ enum RegistrationSource {
   WHATSAPP
   WEBSITE
   DIRECT_ENTRY
+  TELEPHONY
   UNKNOWN
 }
 
 enum RegistrationAttemptSource {
   WHATSAPP
   WEBSITE
+  TELEPHONY
 }
 
 enum RegistrationAttemptStatus {
@@ -372,6 +374,15 @@ model PartialRegistrationDismissal {
 
   @@id([eventId, phoneLast10])
   @@map("partial_registration_dismissals")
+}
+
+/// Idempotent Exotel missed-call Passthru receipts (CallSid primary key).
+model ExotelMissedCallReceipt {
+  callSid     String   @id
+  phoneLast10 String?
+  processedAt DateTime @default(now())
+
+  @@map("exotel_missed_call_receipts")
 }
 
 model RegistrationNumberCounter {

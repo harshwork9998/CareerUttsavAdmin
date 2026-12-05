@@ -301,6 +301,87 @@ describe("registration source and attempts", () => {
     const unknown = { ...registration, source: undefined };
     expect(registrationMatchesSearch(unknown, "unknown")).toBe(true);
     expect(exportRowForKind(unknown, new Map())[2]).toBe("Unknown");
+    const telephonyReg = {
+      ...registration,
+      source: "TELEPHONY" as const,
+    };
+    expect(registrationMatchesSearch(telephonyReg, "telephony")).toBe(true);
+    expect(exportRowForKind(telephonyReg, new Map())).toContain("Telephony");
+  });
+
+  it("preserves Telephony when the missed-call lead predates the website attempt", async () => {
+    const telephonyId = "rat-tel-preserve";
+    const websiteId = "rat-web-preserve";
+    const startedTelephony = "2026-01-01T00:00:00.000Z";
+    const startedWebsite = "2026-02-01T00:00:00.000Z";
+    __setRegistrationAttemptStoreForTests([
+      {
+        id: telephonyId,
+        eventId: CURRENT_EVENT_ID,
+        source: "TELEPHONY",
+        status: "IN_PROGRESS",
+        phone: PHONE,
+        phoneLast10: PHONE,
+        email: null,
+        emailNormalized: null,
+        name: null,
+        classLabel: null,
+        gender: null,
+        board: null,
+        interestedStream: null,
+        college: null,
+        city: null,
+        seminarInterests: [],
+        attributionTrackingCode: null,
+        lastStep: "WELCOME",
+        startedAt: startedTelephony,
+        lastActivityAt: startedTelephony,
+        completedAt: null,
+        completedRegistrationId: null,
+        whatsappWaId: null,
+        createdAt: startedTelephony,
+        updatedAt: startedTelephony,
+      },
+      {
+        id: websiteId,
+        eventId: CURRENT_EVENT_ID,
+        source: "WEBSITE",
+        status: "IN_PROGRESS",
+        phone: PHONE,
+        phoneLast10: PHONE,
+        email: "lead@example.com",
+        emailNormalized: "lead@example.com",
+        name: "Website Lead",
+        classLabel: null,
+        gender: null,
+        board: null,
+        interestedStream: null,
+        college: null,
+        city: null,
+        seminarInterests: [],
+        attributionTrackingCode: null,
+        lastStep: "YOU",
+        startedAt: startedWebsite,
+        lastActivityAt: startedWebsite,
+        completedAt: null,
+        completedRegistrationId: null,
+        whatsappWaId: null,
+        createdAt: startedWebsite,
+        updatedAt: startedWebsite,
+      },
+    ]);
+    const token = await verificationToken();
+    const completed = await createStudentRegistration(
+      studentBody({ email: "lead@example.com" }),
+      { attemptId: websiteId, phoneVerificationToken: token }
+    );
+    expect(completed.ok).toBe(true);
+    if (completed.ok && completed.registration.kind === "student") {
+      expect(completed.registration.source).toBe("TELEPHONY");
+    }
+    const attempts = await listRegistrationAttempts();
+    expect(attempts.find((row) => row.id === telephonyId)?.status).toBe("COMPLETED");
+    expect(attempts.find((row) => row.id === websiteId)?.status).toBe("ABANDONED");
   });
 
   it("creates one WhatsApp attempt on the first Hi and reuses it", async () => {
@@ -797,6 +878,10 @@ describe("registration source and attempts", () => {
       storedRegistrations.value = [];
       __setRegistrationAttemptStoreForTests([]);
       vi.mocked(isPrismaRegistrationPersistence).mockReturnValue(true);
+      vi.spyOn(
+        await import("@/lib/server/registration-attempt-store"),
+        "listInProgressRegistrationAttemptsForPhone"
+      ).mockResolvedValue([]);
       vi.mocked(createPrismaRegistration).mockResolvedValue({
         ...studentBody({ phone, email }),
         id: "reg-prisma-attrib",

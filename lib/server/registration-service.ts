@@ -28,6 +28,10 @@ import {
   finalizeRegistrationAttempts,
   getRegistrationAttempt,
 } from "@/lib/server/registration-attempt-store";
+import {
+  registrationAttemptLastStepForSource,
+  resolveStudentRegistrationAttemptForCompletion,
+} from "@/lib/server/registration-attempt-attribution";
 import { isPrismaRegistrationPersistence } from "@/lib/server/registration-persistence-mode";
 import {
   createPrismaRegistration,
@@ -381,35 +385,58 @@ export async function createStudentRegistration(
     };
   }
 
-  const source = resolveCompletedStudentSource(options);
-  const attemptId = options.isAdminRequest
-    ? null
-    : options.attemptId?.trim() || null;
-  const attemptLastStep = attemptLastStepForSource(source);
+  const phoneLast10 = normalizeAttemptPhone(validated.data.phone).phoneLast10;
+
+  let source: RegistrationSource;
+  let attemptId: string | null;
+  let attemptLastStep: RegistrationAttemptStep | undefined;
   let linkedAttempt: Awaited<ReturnType<typeof getRegistrationAttempt>> = null;
-  if (attemptId) {
-    linkedAttempt = await getRegistrationAttempt(attemptId);
-    const expectedSource = source === "WHATSAPP" ? "WHATSAPP" : "WEBSITE";
-    const phoneLast10 = normalizeAttemptPhone(validated.data.phone).phoneLast10;
-    if (
-      !linkedAttempt ||
-      linkedAttempt.status !== "IN_PROGRESS" ||
-      linkedAttempt.source !== expectedSource ||
-      linkedAttempt.eventId !== event.id ||
-      (linkedAttempt.phoneLast10 &&
-        phoneLast10 &&
-        linkedAttempt.phoneLast10 !== phoneLast10)
-    ) {
+
+  if (options.isAdminRequest || options.trustedInternalRegistration) {
+    source = resolveCompletedStudentSource(options);
+    attemptId = options.isAdminRequest
+      ? null
+      : options.attemptId?.trim() || null;
+    attemptLastStep = attemptLastStepForSource(source);
+    if (attemptId) {
+      linkedAttempt = await getRegistrationAttempt(attemptId);
+      const expectedSource = source === "WHATSAPP" ? "WHATSAPP" : "WEBSITE";
+      if (
+        !linkedAttempt ||
+        linkedAttempt.status !== "IN_PROGRESS" ||
+        linkedAttempt.source !== expectedSource ||
+        linkedAttempt.eventId !== event.id ||
+        (linkedAttempt.phoneLast10 &&
+          phoneLast10 &&
+          linkedAttempt.phoneLast10 !== phoneLast10)
+      ) {
+        return {
+          ok: false,
+          error: {
+            status: 400,
+            body: {
+              error: "Registration attempt is not open for this mobile number.",
+            },
+          },
+        };
+      }
+    }
+  } else {
+    const resolved = await resolveStudentRegistrationAttemptForCompletion({
+      eventId: event.id,
+      phoneLast10,
+      clientAttemptId: options.attemptId,
+    });
+    if (!resolved.ok) {
       return {
         ok: false,
-        error: {
-          status: 400,
-          body: {
-            error: "Registration attempt is not open for this mobile number.",
-          },
-        },
+        error: { status: 400, body: { error: resolved.error } },
       };
     }
+    source = resolved.value.source;
+    attemptId = resolved.value.attemptId;
+    linkedAttempt = resolved.value.linkedAttempt;
+    attemptLastStep = registrationAttemptLastStepForSource(source);
   }
 
   const attribution = await resolveStudentAttributionForCreate(

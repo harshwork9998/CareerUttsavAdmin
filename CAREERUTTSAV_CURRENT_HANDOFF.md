@@ -449,6 +449,31 @@ WhatsApp channel invite migration, post-registration QR timestamp, campaigns fou
 
 **Verify locally:** `npx vitest run lib/partner-journey-spoc.test.ts` · partner journey Chapter 1 → Create new SPOC → save → dropdown selects new record.
 
+## 9n. Exotel missed-call → Partial Registrations (Telephony) — local implementation (5 December 2026)
+
+**Scope:** Admin only. **No Exotel dashboard changes in this pass.** **No WhatsApp/SMS/email.** **Uncommitted.**
+
+**Behavior:** `GET /api/webhooks/exotel/missed-call` (Exotel Async Passthru, GET query params). Validates `EXOTEL_PASSTHRU_SECRET` (`key` query param, constant-time). When `EXOTEL_MISSED_CALL_ENABLED=true`, creates or reuses **`TELEPHONY`** `registration_attempts` for `evt-001` (phone-only, step **`WELCOME`**). **Does not** create Telephony when an open **Website** or **WhatsApp** partial exists for the same phone. **CallSid** idempotency: `exotel_missed_call_receipts`. Returns **200** only after durable DB commit; **503** on transient DB errors. Public student completion resolves attribution server-side (`resolveStudentRegistrationAttemptForCompletion`): earliest open attempt wins — **Telephony does not override older Website/WhatsApp**; clients **cannot** submit Telephony `attemptId`.
+
+**Migration:** `prisma/migrations/20261205140000_exotel_telephony_missed_call/migration.sql` — enum values `TELEPHONY`, table `exotel_missed_call_receipts`. **Not applied** on Supabase in this pass.
+
+**Env:** `EXOTEL_MISSED_CALL_ENABLED`, `EXOTEL_PASSTHRU_SECRET`, `EXOTEL_IVR_NUMBERS` (see `.env.local.example`). Requires `REGISTRATION_PERSISTENCE=prisma` in production.
+
+**Exotel (operator, post-deploy):** New flow **`CU_2026`**: Call Start → Passthru (async) → Hangup. Passthru URL example: `https://admin.careeruttsav.in/api/webhooks/exotel/missed-call?key=<secret>&` + standard query params. Keep legacy flow **`CU`** for rollback.
+
+**Tests:** `lib/server/exotel/exotel-missed-call.test.ts`, `exotel-missed-call-service.unit.test.ts`, `registration-attempt-attribution.test.ts`; PostgreSQL: `lib/server/exotel/exotel-missed-call.pg.integration.test.ts` when `EXOTEL_TELEPHONY_PG_TEST_URL` points at loopback `career_uttsav_batch1_test` **after** migration apply.
+
+**Consolidated verification (operator, local disposable PG):**
+
+1. `node scripts/verify-disposable-pg-connection.mjs`
+2. Apply migration `20261205140000_exotel_telephony_missed_call` on disposable (via `node scripts/prisma-migrate-deploy-disposable.mjs` once migration is in tree)
+3. `set EXOTEL_TELEPHONY_PG_TEST_URL=<same as disposable DATABASE_URL from .env.pg.test.local>`
+4. `node scripts/run-with-pg-test-env.mjs npx vitest run lib/server/exotel lib/server/registration-attempt-attribution.test.ts`
+5. Full suite: `node scripts/run-with-pg-test-env.mjs npx vitest run`
+6. `npx prisma validate` · `npm run build`
+
+**Deploy order:** migrate disposable → migrate production → deploy Admin → enable env on server → switch ExoPhone flow `CU` → `CU_2026`. **Rollback:** revert ExoPhone to `CU`; disable `EXOTEL_MISSED_CALL_ENABLED`; enum/table can remain.
+
 ## 10. Open items and TO VERIFY
 
 - Full Partner production SHA: `git rev-parse HEAD` on `/var/www/careeruttsav/partner`.

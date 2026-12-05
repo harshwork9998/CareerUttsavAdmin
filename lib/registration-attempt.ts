@@ -6,7 +6,11 @@ import {
 import type { RegistrationSource } from "@/lib/registration-source";
 import { formatDateTime } from "@/lib/utils";
 
-export const REGISTRATION_ATTEMPT_SOURCES = ["WHATSAPP", "WEBSITE"] as const;
+export const REGISTRATION_ATTEMPT_SOURCES = [
+  "WHATSAPP",
+  "WEBSITE",
+  "TELEPHONY",
+] as const;
 export type RegistrationAttemptSource =
   (typeof REGISTRATION_ATTEMPT_SOURCES)[number];
 
@@ -71,7 +75,12 @@ export const REGISTRATION_ATTEMPT_STATUS_LABELS: Record<
 export const ATTEMPT_SOURCE_LABELS: Record<RegistrationAttemptSource, string> = {
   WHATSAPP: "WhatsApp",
   WEBSITE: "Website",
+  TELEPHONY: "Telephony",
 };
+
+/** Phone-only missed-call partials use the first funnel step (no fabricated profile). */
+export const TELEPHONY_MISSED_CALL_ATTEMPT_STEP: RegistrationAttemptStep =
+  "WELCOME";
 
 export const PARTIAL_REGISTRATION_EXPORT_HEADERS = [
   "Started On",
@@ -285,6 +294,7 @@ export function registrationSourceSearchText(
   if (source === "WHATSAPP") return "WhatsApp";
   if (source === "WEBSITE") return "Website";
   if (source === "DIRECT_ENTRY") return "Direct Entry";
+  if (source === "TELEPHONY") return "Telephony";
   return "Unknown";
 }
 
