@@ -61,7 +61,7 @@ describe("partial registration consolidation", () => {
       dismissalsByKey: new Map(),
     });
     expect(rows).toHaveLength(1);
-    expect(rows[0]?.attemptIds.sort()).toEqual(["wa", "web"]);
+    expect([...(rows[0]?.attemptIds ?? [])].sort()).toEqual(["wa", "web"]);
     expect(rows[0]?.name).toBe("WhatsApp Lead");
     expect(rows[0]?.source).toBe("Multiple");
     expect(countConsolidatedPartials(rows)).toBe(1);

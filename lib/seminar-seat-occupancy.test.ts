@@ -12,7 +12,16 @@ const partner: Partner = {
   name: "Jain University",
   city: "Bengaluru",
   state: "Karnataka",
+  primaryContact: { name: "", designation: "", phone: "", email: "" },
+  secondaryContact: { name: "", designation: "", phone: "", email: "" },
+  relationshipOwner: {
+    organization: "",
+    managerName: "",
+    managerPhone: "",
+    managerEmail: "",
+  },
   stage: "Confirmed",
+  stageRemarks: [],
   seminarSlotAssignments: [
     {
       eventId: "evt-1",

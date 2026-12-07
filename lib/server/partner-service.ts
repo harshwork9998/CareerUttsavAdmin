@@ -12,6 +12,10 @@ import {
   preserveSeminarConfirmation,
   seminarAllocationSignature,
 } from "@/lib/seminar-allocation";
+import {
+  enrichStallAllocations,
+  preserveStallAllocationsOnPartnerships,
+} from "@/lib/partner-stall-allocation";
 import { withSeminarAllocationLock } from "@/lib/server/seminar-allocation-lock";
 import { resolvePartnershipsForImport } from "@/lib/server/partner-prisma-import-map";
 import { isPrismaPartnerPersistence } from "@/lib/server/partner-persistence-mode";
@@ -39,6 +43,10 @@ import {
   normalizePartnerSeminarConfirmations,
   preserveAssignmentConfirmation,
 } from "@/lib/seminar-assignment-confirmation";
+import {
+  StallAllocationConflictError,
+  StallAllocationValidationError,
+} from "@/lib/partner-stall-allocation";
 import type { Event, Partner } from "@/types";
 
 export type PartnerWriteResult =
@@ -50,7 +58,27 @@ export type PartnerDeleteResult =
   | { ok: false; status: number; error: string };
 
 function presentPartner(partner: Partner): Partner {
-  return normalizePartnerSeminarConfirmations(partner);
+  const withSeminars = normalizePartnerSeminarConfirmations(partner);
+  const eventPartnerships = withSeminars.eventPartnerships?.map((partnership) => {
+    if (!(partnership.stallAllocations?.length ?? 0)) return partnership;
+    return {
+      ...partnership,
+      stallAllocations: enrichStallAllocations(
+        partnership,
+        partnership.stallAllocations
+      ).map((row) => ({
+        identifier: row.identifier,
+        identifierKey: row.identifierKey,
+        stallSizeOption: row.stallSizeOption,
+        resolvedStallSizeOption: row.fabrication.stallSizeOption,
+        sortOrder: row.sortOrder,
+        fabrication: row.fabrication,
+      })),
+    };
+  });
+  return eventPartnerships
+    ? { ...withSeminars, eventPartnerships }
+    : withSeminars;
 }
 
 export async function listPartnersForApi(): Promise<Partner[]> {
@@ -178,6 +206,12 @@ function writeError(error: unknown, fallback: string): PartnerWriteResult {
   if (error instanceof SeminarAllocationWriteError) {
     return { ok: false, status: error.status, error: error.message };
   }
+  if (error instanceof StallAllocationValidationError) {
+    return { ok: false, status: error.status, error: error.message };
+  }
+  if (error instanceof StallAllocationConflictError) {
+    return { ok: false, status: error.status, error: error.message };
+  }
   return {
     ok: false,
     status: 400,
@@ -244,17 +278,21 @@ async function updatePartnerRecord(
     return { ok: false, status: 400, error: phones.error };
   }
 
+  const merged = applyPartnerCredentialFields(existing, {
+    ...phones.patch,
+    updatedAt: new Date().toISOString(),
+  });
+  if (phones.patch.eventPartnerships) {
+    merged.eventPartnerships = preserveStallAllocationsOnPartnerships(
+      existing.eventPartnerships,
+      phones.patch.eventPartnerships
+    );
+  }
   const updated = preserveAssignmentConfirmation(
     existing,
     preserveSeminarConfirmation(
       existing,
-      preservePartnershipActivity(
-        existing,
-        applyPartnerCredentialFields(existing, {
-          ...phones.patch,
-          updatedAt: new Date().toISOString(),
-        })
-      )
+      preservePartnershipActivity(existing, merged)
     )
   );
   const verdict = options?.skipAllocationCheck

@@ -13,6 +13,7 @@ import {
   Link2,
   MessageSquare,
   Mic2,
+  Send,
   Type,
   Users,
   X,
@@ -49,6 +50,8 @@ import type { Event, Partner, PartnerPortalDocument } from "@/types";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { PartnerReminderDialog } from "@/features/partners/partner-reminder-dialog";
+import { PartnerStallCommunicationDialog } from "@/features/partners/partner-stall-communication-dialog";
+import { BENGALURU_2026_EVENT_ID } from "@/lib/partner-stall-fabrication";
 import {
   Dialog,
   DialogContent,
@@ -570,6 +573,7 @@ export function PartnerDocsDialog({
     "documents"
   );
   const [reminderOpen, setReminderOpen] = useState(false);
+  const [stallCommOpen, setStallCommOpen] = useState(false);
   const [history, setHistory] = useState<CommunicationHistoryItem[]>([]);
   const [lastReminder, setLastReminder] = useState<CommunicationLastReminder | null>(null);
   const [historyRefresh, setHistoryRefresh] = useState(0);
@@ -589,6 +593,12 @@ export function PartnerDocsDialog({
   });
 
   const partner = partnerQuery.data ?? initialPartner;
+  const hasSavedStallAllocation = useMemo(() => {
+    const row = partner?.eventPartnerships?.find(
+      (ep) => ep.eventId === BENGALURU_2026_EVENT_ID
+    );
+    return (row?.stallAllocations?.length ?? 0) > 0;
+  }, [partner?.eventPartnerships]);
 
   useEffect(() => {
     if (!open || !initialPartner?.id) return;
@@ -955,6 +965,21 @@ export function PartnerDocsDialog({
                 <Bell className="h-4 w-4" />
                 Send reminder
               </Button>
+              <Button
+                type="button"
+                variant="outline"
+                className="mt-2 h-10 w-full gap-2"
+                onClick={() => setStallCommOpen(true)}
+                disabled={!partner || !hasSavedStallAllocation}
+                title={
+                  hasSavedStallAllocation
+                    ? undefined
+                    : "Save a stall allocation on the partner record first."
+                }
+              >
+                <Send className="h-4 w-4" />
+                Send Stall Communication
+              </Button>
               </TabsContent>
             </Tabs>
           </aside>
@@ -1016,12 +1041,20 @@ export function PartnerDocsDialog({
       </DialogContent>
     </Dialog>
     {partner ? (
-      <PartnerReminderDialog
-        partnerId={partner.id}
-        open={reminderOpen}
-        onOpenChange={setReminderOpen}
-        onSent={() => setHistoryRefresh((value) => value + 1)}
-      />
+      <>
+        <PartnerReminderDialog
+          partnerId={partner.id}
+          open={reminderOpen}
+          onOpenChange={setReminderOpen}
+          onSent={() => setHistoryRefresh((value) => value + 1)}
+        />
+        <PartnerStallCommunicationDialog
+          partnerId={partner.id}
+          open={stallCommOpen}
+          onOpenChange={setStallCommOpen}
+          onSent={() => setHistoryRefresh((value) => value + 1)}
+        />
+      </>
     ) : null}
     </>
   );

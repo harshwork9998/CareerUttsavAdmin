@@ -101,6 +101,7 @@ function baseRecord(
             confirmedAt: null,
           },
         ],
+        stallAllocations: [],
       },
     ],
     ...overrides,

@@ -21,6 +21,8 @@ import {
   applyTierDefaultsPreservingCustom,
   normalizeDeliverableOptions,
 } from "@/constants";
+import { validateAndNormalizeStallAllocations } from "@/lib/partner-stall-allocation";
+import { applyAllStallNumberDrafts } from "@/lib/partner-stall-numbers-draft-registry";
 import { isIndianStateOrUt } from "@/lib/indian-states-uts";
 import { CURRENT_EVENT_ID } from "@/lib/current-events";
 import {
@@ -68,6 +70,7 @@ import {
 } from "@/lib/partner-tier";
 import {
   allEventsHaveTier,
+  operationalEventIdsForPartnershipChapter,
   buildEventPackageSummaries,
   enrichSeminarSlotAssignments,
   hasPartnershipTier,
@@ -708,8 +711,12 @@ export function PartnerJourney({ partnerId }: { partnerId?: string }) {
       };
     }
     if (chapter === 4) {
+      const operationalEventIds = operationalEventIdsForPartnershipChapter(
+        catalogEvents,
+        eventIds
+      );
       const activePartnerships = eventPartnerships.filter((ep) =>
-        eventIds.includes(ep.eventId)
+        operationalEventIds.includes(ep.eventId)
       );
       const legacy = syncLegacyPartnerFields(activePartnerships);
       return {
@@ -720,8 +727,8 @@ export function PartnerJourney({ partnerId }: { partnerId?: string }) {
       };
     }
     if (chapter === 5) {
-      const activePartnerships = eventPartnerships.filter((ep) =>
-        eventIds.includes(ep.eventId)
+      const activePartnerships = applyAllStallNumberDrafts(
+        eventPartnerships.filter((ep) => eventIds.includes(ep.eventId))
       );
       const legacy = syncLegacyPartnerFields(activePartnerships);
       return {
@@ -1258,12 +1265,18 @@ export function PartnerJourney({ partnerId }: { partnerId?: string }) {
 
   const submitChapter4 = async () => {
     if (!partner) return;
+    const operationalEventIds = operationalEventIdsForPartnershipChapter(
+      catalogEvents,
+      eventIds
+    );
     const next: Record<string, string> = {};
-    if (eventIds.length === 0) next.events = "Current Bangalore event is required";
-    if (!allEventsHaveTier(eventPartnerships, eventIds)) {
+    if (operationalEventIds.length === 0) {
+      next.events = "Current Bangalore event is required";
+    }
+    if (!allEventsHaveTier(eventPartnerships, operationalEventIds)) {
       next.tier = "Select a sponsorship tier";
     }
-    for (const eventId of eventIds) {
+    for (const eventId of operationalEventIds) {
       const ep = eventPartnerships.find((p) => p.eventId === eventId);
       if (ep && isCustomPartnership(ep) && !ep.customTierLabel?.trim()) {
         next[`tierName-${eventId}`] = "Enter the custom tier name";
@@ -1272,13 +1285,16 @@ export function PartnerJourney({ partnerId }: { partnerId?: string }) {
     if (applyFormErrors(setErrors, next)) return;
 
     const activePartnerships = eventPartnerships.filter((ep) =>
-      eventIds.includes(ep.eventId)
+      operationalEventIds.includes(ep.eventId)
     );
     const legacy = syncLegacyPartnerFields(activePartnerships);
     const nextAssignments = slotAssignments.filter((a) =>
-      eventIds.includes(a.eventId)
+      operationalEventIds.includes(a.eventId)
     );
     setSlotAssignments(nextAssignments);
+    const savedEventIds = ensureCurrentEventIds(
+      legacy.eventIds.length > 0 ? legacy.eventIds : operationalEventIds
+    );
 
     saveMutation.mutate({
       create: false,
@@ -1286,12 +1302,7 @@ export function PartnerJourney({ partnerId }: { partnerId?: string }) {
       data: {
         ...partner,
         ...legacy,
-        eventIds:
-          legacy.eventIds.length > 0
-            ? legacy.eventIds
-            : eventIds.length > 0
-              ? eventIds
-              : [CURRENT_EVENT_ID],
+        eventIds: savedEventIds,
         eventPartnerships: activePartnerships.length
           ? activePartnerships
           : defaultCurrentEventPartnerships(),
@@ -1310,15 +1321,17 @@ export function PartnerJourney({ partnerId }: { partnerId?: string }) {
   const submitChapter5 = () => {
     if (!partner) return;
     const next: Record<string, string> = {};
-    const activePartnerships = eventPartnerships
-      .filter((ep) => eventIds.includes(ep.eventId))
-      .map((ep) => ({
-        ...ep,
-        deliverables: normalizeDeliverableOptions(
-          ep.deliverables,
-          ep.sponsorshipTier
-        ),
-      }));
+    const activePartnerships = applyAllStallNumberDrafts(
+      eventPartnerships
+        .filter((ep) => eventIds.includes(ep.eventId))
+        .map((ep) => ({
+          ...ep,
+          deliverables: normalizeDeliverableOptions(
+            ep.deliverables,
+            ep.sponsorshipTier
+          ),
+        }))
+    );
 
     for (const ep of activePartnerships) {
       const customPackage = isCustomPartnership(ep);
@@ -1375,6 +1388,19 @@ export function PartnerJourney({ partnerId }: { partnerId?: string }) {
       ) {
         next[`rep-slots-${ep.eventId}`] =
           "Event representative slots must be a whole number of 0 or more.";
+      }
+      try {
+        if ((ep.stallAllocations ?? []).length > 0) {
+          validateAndNormalizeStallAllocations({
+            partnership: ep,
+            existing: ep.stallAllocations,
+          });
+        }
+      } catch (stallError) {
+        next[`stall-numbers-${ep.eventId}`] =
+          stallError instanceof Error
+            ? stallError.message
+            : "Invalid stall allocation.";
       }
     }
 
@@ -2536,8 +2562,7 @@ function ChapterPartnership(props: {
   };
 
   const currentEvent =
-    props.events.find((event) => event.id === CURRENT_EVENT_ID) ??
-    props.events[0];
+    props.events.find((event) => event.id === CURRENT_EVENT_ID) ?? null;
   const currentEventId = CURRENT_EVENT_ID;
   const currentPartnership = partnershipForEvent(currentEventId);
 
@@ -2550,7 +2575,7 @@ function ChapterPartnership(props: {
         <p className="text-sm text-muted-foreground">
           {currentEvent
             ? `${currentEvent.title}${currentEvent.city ? ` · ${currentEvent.city}` : ""}`
-            : "Career Uttsav Bangalore"}
+            : "Career Uttsav Bengaluru 2026 (current event not in catalog)"}
         </p>
         <div
           className={fieldErrorSurfaceClass(

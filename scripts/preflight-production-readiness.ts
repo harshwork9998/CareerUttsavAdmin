@@ -167,7 +167,11 @@ async function runUnifiedOccupancyCheck(
     prisma.partner.findMany({
       include: {
         eventLinks: true,
-        eventPartnerships: { include: { seminarSlotAssignments: true } },
+        eventPartnerships: {
+          include: {
+            seminarSlotAssignments: true,
+          },
+        },
       },
     }),
     prisma.seminarSessionRoster.findMany(),

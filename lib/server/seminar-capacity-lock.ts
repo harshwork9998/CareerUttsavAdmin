@@ -21,7 +21,7 @@ type AssignmentRow = {
 };
 
 /**
- * Narrow view of the Prisma transaction used to lock seminar rows.
+ * Prisma transaction slice for seminar capacity locking and unified occupancy.
  * `FOR UPDATE` is held until the surrounding transaction commits.
  */
 export type SeminarCapacityTransaction = SeminarUnifiedCapacityTransaction & {
@@ -29,14 +29,6 @@ export type SeminarCapacityTransaction = SeminarUnifiedCapacityTransaction & {
     query: TemplateStringsArray,
     ...values: unknown[]
   ) => Promise<unknown>;
-  seminar: {
-    findMany: (args: {
-      where: { id: { in: string[] } };
-      select: { id: true; eventId: true; panelistSlots: true };
-    }) => Promise<
-      Array<{ id: string; eventId: string; panelistSlots: number | null }>
-    >;
-  };
   partnerEventPartnership: {
     findMany: (args: {
       where: { partnerId: string };

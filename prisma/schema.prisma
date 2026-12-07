@@ -530,10 +530,28 @@ model PartnerEventPartnership {
   event   Event   @relation(fields: [eventId], references: [id], onDelete: Cascade)
 
   seminarSlotAssignments PartnerSeminarSlotAssignment[]
+  stallAllocations       PartnerEventStallAllocation[]
 
   @@unique([partnerId, eventId])
   @@index([eventId])
   @@map("partner_event_partnerships")
+}
+
+model PartnerEventStallAllocation {
+  id              String @id
+  partnershipId   String @map("partnership_id")
+  eventId         String @map("event_id")
+  identifier      String
+  identifierKey   String @map("identifier_key")
+  stallSizeOption String? @map("stall_size_option")
+  sortOrder       Int    @default(0) @map("sort_order")
+
+  partnership PartnerEventPartnership @relation(fields: [partnershipId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, identifierKey])
+  @@unique([partnershipId, identifierKey])
+  @@index([partnershipId])
+  @@map("partner_event_stall_allocations")
 }
 
 model PartnerSeminarSlotAssignment {

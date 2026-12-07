@@ -84,6 +84,7 @@ function prismaPartnerFromJson(partner: Partner): PrismaPartnerRecord {
         representativeSlotCount: 0,
         partnerPortalLastActivityAt: null,
         seminarSlotAssignments: [],
+        stallAllocations: [],
       },
     ],
   } as PrismaPartnerRecord;

@@ -259,6 +259,7 @@ describe("whatsapp conversation store expiry", () => {
       lastInboundAt: null,
       highestReminderStageSent: 0,
       lastReminderAttemptAt: null,
+      postRegistrationEntryPassDeliveredAt: null,
       createdAt: new Date(),
       updatedAt: new Date(),
       expiresAt: new Date(Date.now() + WHATSAPP_CONVERSATION_TTL_MS),

@@ -474,6 +474,34 @@ WhatsApp channel invite migration, post-registration QR timestamp, campaigns fou
 
 **Deploy order:** migrate disposable → migrate production → deploy Admin → enable env on server → switch ExoPhone flow `CU` → `CU_2026`. **Rollback:** revert ExoPhone to `CU`; disable `EXOTEL_MISSED_CALL_ENABLED`; enum/table can remain.
 
+## 9o. Stall allocation, Partner Portal display & stall communication (7 December 2026)
+
+**Scope:** Admin + Partner (local, **uncommitted**). Email approval previews unchanged path under `D:\Work\CareerUttsavEmailPreviews\2026-stall-allocation\`. **No** public website deploy. **No** Supabase/production migrate in this pass.
+
+**Migration:** `prisma/migrations/20261207183000_partner_event_stall_allocation/migration.sql` — table `partner_event_stall_allocations`, unique `(event_id, identifier_key)` and per-partnership identifier keys. **Apply on disposable first.**
+
+**Admin:** Chapter deliverables — **Stall Number(s)** (comma-separated) below seminar/rep slots; per-stall size overrides when multiple stalls; fabrication summary under package stall size. **Send Stall Communication** in View Docs → Communications (requires saved allocation for `evt-001`). WYSIWYG iframe composer → `GET/POST /api/partners/:id/stall-communication`. Communication type `STALL_ALLOCATION_COMMUNICATION`.
+
+**Fabrication / PDF:** canonical module `lib/partner-stall-fabrication.ts`; PDF URL `https://careeruttsav.in/downloads/Career-Uttsav-Bengaluru-2026-Stall-Layout.pdf` (hosting go-live: S3/CloudFront or `careeruttsav.in` route with `Content-Disposition: attachment` — see `stall-layout-download-implementation.md`).
+
+**Partner Portal:** compact stall squares + download link + FUEL INDIA line in dashboard welcome; wall specs under **Stall Size** in What's Included only.
+
+**Tests (targeted):** `lib/partner-stall-*.test.ts`, `lib/server/partner-stall-communication.test.ts`, `lib/server/partner-email-html-sanitize.test.ts`, `lib/server/partner-portal-stall-guard.test.ts` · PG: `lib/server/partner-stall-allocation.pg.integration.test.ts` (requires `PARTNER_PERSISTENCE=prisma`, disposable migrate, loopback `career_uttsav_batch1_test`) · Partner: `lib/stall-portal.test.ts`.
+
+**Event logistics** in the stall email template are confirmed operational defaults (19–20 Dec 2026, Princess Shrine Gate 9, 9:00 AM–4:30 PM, handover 18 Dec ~3 PM, reporting 9 AM, breakfast). They remain editable in the composer before send.
+
+**Consolidated verification (operator):**
+
+1. `node scripts/verify-disposable-pg-connection.mjs` (expect `career_uttsav_batch1_test`, loopback).
+2. `node scripts/prisma-migrate-deploy-disposable.mjs` (includes `20261207183000_partner_event_stall_allocation`).
+3. Ensure `.env.pg.test.local` sets `PARTNER_PERSISTENCE=prisma` (and `REGISTRATION_PERSISTENCE=prisma`); `node scripts/run-with-pg-test-env.mjs npx vitest run lib/server/partner-stall-allocation.pg.integration.test.ts`.
+4. Admin: `node scripts/run-with-pg-test-env.mjs npx vitest run` (full) when ready; `npm run build`.
+5. Partner: `npx vitest run` · `npm run build`.
+6. Staging smoke: allocate stalls → Partner refresh → send stall email (test inbox only) → confirm history entry.
+7. **PDF:** upload final Bengaluru 2026 stall layout to canonical URL before production sends.
+
+**Deploy order:** disposable migrate → production migrate → deploy **Admin** → deploy **Partner** → upload PDF → production stall emails.
+
 ## 10. Open items and TO VERIFY
 
 - Full Partner production SHA: `git rev-parse HEAD` on `/var/www/careeruttsav/partner`.

@@ -161,7 +161,10 @@ describePg("Batch 2 Phase 7 acceptance (PostgreSQL)", () => {
     expect(unknown.outcome).toBe("unknown");
 
     const gate = await checkInRegistrationForApi(
-      { qrPayload: foodCouponQrPayload(lunchToken!) },
+      {
+        eventId: CURRENT_EVENT_ID,
+        qrPayload: foodCouponQrPayload(lunchToken!),
+      },
       { role: "gate_operator", id: "phase7-gate-op", now },
     );
     expect(gate.ok).toBe(false);

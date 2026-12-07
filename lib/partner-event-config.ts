@@ -1,4 +1,5 @@
 import { buildDeliverablesForTier, normalizeDeliverableOptions } from "@/constants";
+import { getCurrentEvents } from "@/lib/current-events";
 import { selectedSeminarTopicCount } from "@/lib/seminar-allocation";
 import { getPartnershipTierLabel } from "@/lib/partner-tier";
 import type {
@@ -143,6 +144,23 @@ export function allEventsHaveTier(
     const ep = eventPartnerships.find((p) => p.eventId === eventId);
     return hasPartnershipTier(ep ?? { sponsorshipTier: undefined });
   });
+}
+
+/**
+ * Chapter 4 edits the current operational event only. When evt-001 is in the
+ * catalog, tier validation and save scope to that event — not legacy probe IDs
+ * left on partner.eventIds from disposable fixtures.
+ */
+export function operationalEventIdsForPartnershipChapter(
+  catalogEvents: Pick<Event, "id">[],
+  selectedEventIds: string[]
+): string[] {
+  const currentIds = getCurrentEvents(catalogEvents as Event[]).map(
+    (event) => event.id
+  );
+  if (currentIds.length > 0) return currentIds;
+  const valid = new Set(catalogEvents.map((event) => event.id));
+  return selectedEventIds.filter((eventId) => valid.has(eventId));
 }
 
 export function partnerHasEventPackages(partner: Partner): boolean {

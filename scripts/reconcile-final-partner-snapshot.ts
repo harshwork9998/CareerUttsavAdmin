@@ -125,6 +125,7 @@ async function loadDatabaseState(prisma: PrismaClient) {
         eventPartnerships: {
           include: {
             seminarSlotAssignments: true,
+            stallAllocations: true,
           },
         },
       },

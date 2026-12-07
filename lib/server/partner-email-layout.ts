@@ -145,6 +145,10 @@ export function renderPartnerEmailDocument(input: {
   supportEmail?: string;
   supportPhone?: string;
   websiteUrl?: string;
+  /** When set, replaces the default Team Career Uttsav footer block. */
+  closingHtml?: string;
+  /** Omit the default footer when the body already includes a closing signature. */
+  omitDefaultFooter?: boolean;
 }): string {
   const title = escapePartnerEmailHtml(input.title);
   const heading = escapePartnerEmailHtml(input.heading);
@@ -161,6 +165,18 @@ export function renderPartnerEmailDocument(input: {
     ? `<div style="padding-top:10px;">Website:<br /><a href="${escapePartnerEmailHtml(websiteUrl.startsWith("http") ? websiteUrl : `https://${websiteUrl.replace(/^\/\//, "")}`)}" style="color:#E5372B;font-weight:700;text-decoration:none;">${escapePartnerEmailHtml(websiteUrl.replace(/^https?:\/\//, ""))}</a></div>`
     : "";
   const logo = partnerEmailLogoHtml(input.includeLogo);
+  const closingBlock = input.closingHtml
+    ? input.closingHtml
+    : input.omitDefaultFooter
+      ? ""
+      : `<tr>
+            <td style="padding:18px 32px 28px 32px;border-top:1px solid #E4E1D6;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#3A3742;">
+              <div style="color:#14121A;">Warm regards,</div>
+              <div style="padding-top:4px;font-weight:700;color:#14121A;">Team Career Uttsav</div>
+              <div style="padding-top:12px;">Support:<br /><a href="mailto:${safeEmail}" style="color:#E5372B;font-weight:700;text-decoration:none;">${safeEmail}</a> | <span style="color:#3A3742;">${safePhone}</span></div>
+              ${websiteLine}
+            </td>
+          </tr>`;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -187,14 +203,7 @@ export function renderPartnerEmailDocument(input: {
             </td>
           </tr>
           ${input.bodyHtml}
-          <tr>
-            <td style="padding:18px 32px 28px 32px;border-top:1px solid #E4E1D6;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#3A3742;">
-              <div style="color:#14121A;">Warm regards,</div>
-              <div style="padding-top:4px;font-weight:700;color:#14121A;">Team Career Uttsav</div>
-              <div style="padding-top:12px;">Support:<br /><a href="mailto:${safeEmail}" style="color:#E5372B;font-weight:700;text-decoration:none;">${safeEmail}</a> | <span style="color:#3A3742;">${safePhone}</span></div>
-              ${websiteLine}
-            </td>
-          </tr>
+          ${closingBlock}
         </table>
       </td>
     </tr>

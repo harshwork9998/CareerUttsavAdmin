@@ -23,6 +23,7 @@ describe("planPanelistSeatSave (in-transaction)", () => {
           organization: "Org A",
           contact: "9886010001",
           seatIndex: 0,
+          status: "Invited",
         },
       ],
       topicBrief: "",
@@ -39,6 +40,7 @@ describe("planPanelistSeatSave (in-transaction)", () => {
     organization: "Org B",
     contact: "9886010002",
     seatIndex: 0,
+    status: "Invited",
   };
 
   it("rejects a concurrent claim on an occupied seat", () => {

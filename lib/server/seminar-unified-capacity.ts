@@ -1,9 +1,9 @@
-import { Prisma } from "@/lib/generated/prisma/client";
 import { SEMINAR_FULL } from "@/lib/seminar-allocation";
 import { computeSeminarSeatOccupancy } from "@/lib/seminar-seat-occupancy";
 import {
   mapPrismaPartnerToApi,
-  type PrismaPartnerRecord,
+  partnerPrismaIncludeForSeminarOccupancy,
+  type PrismaPartnerSeminarOccupancyRecord,
 } from "@/lib/server/partner-prisma-map";
 import { mapPrismaSeminarRosterToApi } from "@/lib/server/seminar-roster-reconciliation";
 import type { Partner, SeminarSessionRoster } from "@/types";
@@ -16,43 +16,42 @@ export class SeminarUnifiedCapacityError extends Error {
   }
 }
 
-const partnerInclude = {
-  eventLinks: true,
-  eventPartnerships: {
-    include: {
-      seminarSlotAssignments: true,
-    },
-  },
-} satisfies Prisma.PartnerInclude;
+type SeminarOccupancySeminarRow = {
+  id: string;
+  eventId: string;
+  panelistSlots: number | null;
+};
 
+type SeminarOccupancyRosterRow = {
+  eventId: string;
+  seminarId: string;
+  panelists: unknown;
+  moderator: unknown;
+  topicBrief: string | null;
+  notes: string | null;
+  updatedAt: Date;
+};
+
+/**
+ * Transaction surface for unified seminar seat occupancy (no stall allocation fetch).
+ * Compatible with Prisma transaction clients and unit-test doubles.
+ */
 export type SeminarUnifiedCapacityTransaction = {
   partner: {
     findMany: (args: {
-      include: typeof partnerInclude;
-    }) => Promise<PrismaPartnerRecord[]>;
+      include: typeof partnerPrismaIncludeForSeminarOccupancy;
+    }) => Promise<PrismaPartnerSeminarOccupancyRecord[]>;
   };
   seminar: {
     findMany: (args: {
       where: { id: { in: string[] } };
       select: { id: true; eventId: true; panelistSlots: true };
-    }) => Promise<
-      Array<{ id: string; eventId: string; panelistSlots: number | null }>
-    >;
+    }) => Promise<SeminarOccupancySeminarRow[]>;
   };
   seminarSessionRoster: {
     findMany: (args: {
       where: { seminarId: { in: string[] } };
-    }) => Promise<
-      Array<{
-        eventId: string;
-        seminarId: string;
-        panelists: unknown;
-        moderator: unknown;
-        topicBrief: string | null;
-        notes: string | null;
-        updatedAt: Date;
-      }>
-    >;
+    }) => Promise<SeminarOccupancyRosterRow[]>;
   };
 };
 
@@ -72,7 +71,7 @@ export async function assertUnifiedSeminarOccupancyInTransaction(
     tx.seminarSessionRoster.findMany({
       where: { seminarId: { in: ids } },
     }),
-    tx.partner.findMany({ include: partnerInclude }),
+    tx.partner.findMany({ include: partnerPrismaIncludeForSeminarOccupancy }),
   ]);
 
   const partners: Partner[] = partnerRecords.map(mapPrismaPartnerToApi);

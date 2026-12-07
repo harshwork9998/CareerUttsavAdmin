@@ -128,6 +128,45 @@ vi.mock("@/lib/server/seminar-roster-prisma-store", () => ({
   prunePrismaSeminarRostersForEventCatalog: vi.fn(),
 }));
 
+const seminarTxMocks = vi.hoisted(() => {
+  const seminarSessionRosterUpsert = vi.fn();
+  const seminarFindFirst = vi.fn();
+  const seminarSessionRosterFindUnique = vi.fn();
+  const partnerFindMany = vi.fn();
+  const queryRaw = vi.fn();
+  const transaction = vi.fn();
+
+  function buildTxClient() {
+    return {
+      seminar: { findFirst: seminarFindFirst },
+      seminarSessionRoster: {
+        findUnique: seminarSessionRosterFindUnique,
+        upsert: seminarSessionRosterUpsert,
+      },
+      partner: { findMany: partnerFindMany },
+      $queryRaw: queryRaw,
+    };
+  }
+
+  transaction.mockImplementation(
+    async (fn: (tx: ReturnType<typeof buildTxClient>) => Promise<unknown>) =>
+      fn(buildTxClient())
+  );
+
+  return {
+    seminarSessionRosterUpsert,
+    seminarFindFirst,
+    seminarSessionRosterFindUnique,
+    partnerFindMany,
+    queryRaw,
+    transaction,
+  };
+});
+
+vi.mock("@/lib/server/partner-prisma-store", () => ({
+  applyPartnerInTransaction: vi.fn().mockResolvedValue(undefined),
+}));
+
 vi.mock("@/lib/server/prisma", () => ({
   prisma: {
     seminar: {
@@ -136,6 +175,7 @@ vi.mock("@/lib/server/prisma", () => ({
     event: {
       findUnique: vi.fn(),
     },
+    $transaction: seminarTxMocks.transaction,
   },
 }));
 
@@ -244,9 +284,44 @@ describe("seminar roster service json mode", () => {
 
 describe("seminar roster service prisma mode", () => {
   const original = process.env.SEMINAR_ROSTER_PERSISTENCE;
+  const originalPartner = process.env.PARTNER_PERSISTENCE;
+
+  function resetSeminarTransactionMocks() {
+    seminarTxMocks.seminarFindFirst.mockResolvedValue({
+      id: SEMINAR_ID,
+      eventId: EVENT_ID,
+      panelistSlots: 4,
+    });
+    seminarTxMocks.seminarSessionRosterFindUnique.mockResolvedValue(null);
+    seminarTxMocks.partnerFindMany.mockResolvedValue([]);
+    seminarTxMocks.queryRaw.mockResolvedValue([]);
+    seminarTxMocks.seminarSessionRosterUpsert.mockImplementation(
+      async (args: {
+        create: {
+          eventId: string;
+          seminarId: string;
+          moderator: unknown;
+          panelists: unknown;
+          topicBrief: string | null;
+          notes: string | null;
+        };
+      }) => ({
+        eventId: args.create.eventId,
+        seminarId: args.create.seminarId,
+        moderator:
+          args.create.moderator === Prisma.JsonNull ? null : args.create.moderator,
+        panelists: args.create.panelists,
+        topicBrief: args.create.topicBrief,
+        notes: args.create.notes,
+        updatedAt: new Date("2026-08-22T18:00:00.000Z"),
+      })
+    );
+  }
 
   beforeEach(() => {
     process.env.SEMINAR_ROSTER_PERSISTENCE = "prisma";
+    process.env.PARTNER_PERSISTENCE = "prisma";
+    resetSeminarTransactionMocks();
     vi.mocked(loadEvents).mockImplementation(() => {
       throw new Error("events-store.json must not be read in prisma roster mode");
     });
@@ -278,6 +353,11 @@ describe("seminar roster service prisma mode", () => {
     } else {
       process.env.SEMINAR_ROSTER_PERSISTENCE = original;
     }
+    if (originalPartner === undefined) {
+      delete process.env.PARTNER_PERSISTENCE;
+    } else {
+      process.env.PARTNER_PERSISTENCE = originalPartner;
+    }
     vi.clearAllMocks();
   });
 
@@ -306,7 +386,9 @@ describe("seminar roster service prisma mode", () => {
   it("does not write JSON in Prisma mode", async () => {
     const result = await upsertSeminarRosterForApi(baseRoster());
     expect(result.ok).toBe(true);
-    expect(upsertPrismaSeminarRoster).toHaveBeenCalledTimes(1);
+    expect(seminarTxMocks.transaction).toHaveBeenCalledTimes(1);
+    expect(seminarTxMocks.seminarSessionRosterUpsert).toHaveBeenCalledTimes(1);
+    expect(upsertPrismaSeminarRoster).not.toHaveBeenCalled();
     expect(upsertSeminarRoster).not.toHaveBeenCalled();
     expect(saveSeminarRosters).not.toHaveBeenCalled();
   });
@@ -319,10 +401,16 @@ describe("seminar roster service prisma mode", () => {
       })
     );
 
-    expect(upsertPrismaSeminarRoster).toHaveBeenCalledWith(
+    expect(seminarTxMocks.seminarSessionRosterUpsert).toHaveBeenCalledWith(
       expect.objectContaining({
-        moderator: null,
-        panelists: [expect.objectContaining({ id: "panel-2" })],
+        create: expect.objectContaining({
+          moderator: Prisma.JsonNull,
+          panelists: [expect.objectContaining({ id: "panel-2" })],
+        }),
+        update: expect.objectContaining({
+          moderator: Prisma.JsonNull,
+          panelists: [expect.objectContaining({ id: "panel-2" })],
+        }),
       })
     );
   });
@@ -382,8 +470,11 @@ describe("seminar roster service prisma mode", () => {
 
   it("preserves moderator null on Prisma upsert", async () => {
     await upsertSeminarRosterForApi(baseRoster({ moderator: null }));
-    expect(upsertPrismaSeminarRoster).toHaveBeenCalledWith(
-      expect.objectContaining({ moderator: null })
+    expect(seminarTxMocks.seminarSessionRosterUpsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({ moderator: Prisma.JsonNull }),
+        update: expect.objectContaining({ moderator: Prisma.JsonNull }),
+      })
     );
   });
 });

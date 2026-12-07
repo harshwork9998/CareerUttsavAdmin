@@ -3,7 +3,7 @@ import { SEMINAR_FULL } from "@/lib/seminar-allocation";
 import { computeSeminarSeatOccupancy } from "@/lib/seminar-seat-occupancy";
 import {
   mapPrismaPartnerToApi,
-  type PrismaPartnerRecord,
+  partnerPrismaIncludeForSeminarOccupancy,
 } from "@/lib/server/partner-prisma-map";
 import { isPrismaPartnerPersistence } from "@/lib/server/partner-persistence-mode";
 import { applyPartnerInTransaction } from "@/lib/server/partner-prisma-store";
@@ -15,15 +15,6 @@ import type { Partner, SeminarSessionRoster } from "@/types";
 
 export const SEMINAR_SESSION_STALE =
   "This seminar roster was updated elsewhere. Refresh and try again.";
-
-const partnerInclude = {
-  eventLinks: true,
-  eventPartnerships: {
-    include: {
-      seminarSlotAssignments: true,
-    },
-  },
-} satisfies Prisma.PartnerInclude;
 
 export type SeminarSessionTxContext = {
   panelistSlots: number | null;
@@ -145,10 +136,10 @@ export async function runSeminarSessionTransaction<T>(
       `;
     }
 
-    const partnerRecords = await tx.partner.findMany({ include: partnerInclude });
-    const partners = partnerRecords.map((row) =>
-      mapPrismaPartnerToApi(row as PrismaPartnerRecord)
-    );
+    const partnerRecords = await tx.partner.findMany({
+      include: partnerPrismaIncludeForSeminarOccupancy,
+    });
+    const partners = partnerRecords.map(mapPrismaPartnerToApi);
     const existingRoster = existingRow
       ? mapPrismaSeminarRosterToApi(existingRow as never)
       : null;

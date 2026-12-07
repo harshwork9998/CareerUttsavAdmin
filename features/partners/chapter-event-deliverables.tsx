@@ -7,9 +7,20 @@ import { Mic2, Plus, Trash2 } from "lucide-react";
 import {
   PARTNER_DELIVERABLE_DEFINITIONS,
   SPONSORSHIP_TIERS,
+  STALL_SIZE_OPTIONS,
   deliverableOptionLabel,
   type PartnerDeliverableKey,
 } from "@/constants";
+import {
+  defaultStallSizeOptionForPartnership,
+  fabricationSummaryText,
+  fabricationSpecForStallSizeOption,
+} from "@/lib/partner-stall-fabrication";
+import {
+  joinStallIdentifiersForInput,
+  stallAllocationsFromCommaInput,
+} from "@/lib/partner-stall-allocation";
+import { registerStallNumberDraftGetter } from "@/lib/partner-stall-numbers-draft-registry";
 import {
   BRAND,
   INK,
@@ -42,6 +53,135 @@ import {
 } from "@/components/shared/form-field-error";
 
 const CUSTOM_DELIVERABLE_OPTION = "__custom_deliverable__";
+
+function StallNumbersField({
+  ep,
+  patchEvent,
+  error,
+}: {
+  ep: PartnerEventPartnership;
+  patchEvent: (eventId: string, patch: Partial<PartnerEventPartnership>) => void;
+  error?: string;
+}) {
+  const [text, setText] = useState(() =>
+    joinStallIdentifiersForInput(ep.stallAllocations)
+  );
+
+  useEffect(() => {
+    setText(joinStallIdentifiersForInput(ep.stallAllocations));
+  }, [ep.stallAllocations]);
+
+  useEffect(() => {
+    return registerStallNumberDraftGetter(ep.eventId, () => text);
+  }, [ep.eventId, text]);
+
+  const commit = (value: string) => {
+    if (!value.trim()) {
+      patchEvent(ep.eventId, { stallAllocations: undefined });
+      return;
+    }
+    try {
+      const allocations = stallAllocationsFromCommaInput(ep, value);
+      patchEvent(ep.eventId, {
+        stallAllocations: allocations.length > 0 ? allocations : undefined,
+      });
+    } catch {
+      // Validation runs on partner save; keep text editable.
+    }
+  };
+
+  const allocations = ep.stallAllocations ?? [];
+  const defaultSize = defaultStallSizeOptionForPartnership(ep);
+  const defaultFabrication = defaultSize
+    ? fabricationSpecForStallSizeOption(defaultSize)
+    : null;
+
+  return (
+    <div
+      className={fieldErrorSurfaceClass(error, "rounded-xl border p-4")}
+      style={
+        error
+          ? undefined
+          : { borderColor: LINE.subtle, background: PAPER.muted }
+      }
+      data-field-error={error ? "true" : undefined}
+    >
+      <div className="space-y-1">
+        <p className="text-sm font-semibold" style={{ color: INK.primary }}>
+          Stall Number(s)
+        </p>
+        <p className="text-xs" style={{ color: INK.muted }}>
+          Separate multiple stall numbers with commas.
+        </p>
+      </div>
+      <div className="mt-3">
+        <Label htmlFor={`stall-numbers-${ep.eventId}`} className="sr-only">
+          Stall numbers
+        </Label>
+        <Input
+          id={`stall-numbers-${ep.eventId}`}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={(e) => commit(e.target.value)}
+          placeholder="KP-G1, KP-G2"
+          className={fieldErrorClass(error, "font-medium")}
+          aria-invalid={Boolean(error)}
+        />
+      </div>
+      {defaultFabrication ? (
+        <p
+          className="mt-2 whitespace-pre-line text-xs leading-relaxed"
+          style={{ color: INK.secondary }}
+        >
+          {fabricationSummaryText(defaultFabrication)}
+        </p>
+      ) : null}
+      {allocations.length > 1 ? (
+        <ul className="mt-3 space-y-2">
+          {allocations.map((row) => (
+            <li
+              key={row.identifierKey}
+              className="flex flex-wrap items-center gap-2 rounded-lg border bg-white px-3 py-2"
+              style={{ borderColor: LINE.subtle }}
+            >
+              <span className="text-xs font-bold" style={{ color: INK.primary }}>
+                {row.identifier}
+              </span>
+              <Select
+                value={row.stallSizeOption ?? "__default__"}
+                onValueChange={(value) => {
+                  const next = allocations.map((item) =>
+                    item.identifierKey === row.identifierKey
+                      ? {
+                          ...item,
+                          stallSizeOption:
+                            value === "__default__" ? undefined : value,
+                        }
+                      : item
+                  );
+                  patchEvent(ep.eventId, { stallAllocations: next });
+                }}
+              >
+                <SelectTrigger className="h-8 w-[160px] text-xs">
+                  <SelectValue placeholder="Package default" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__default__">Package default</SelectItem>
+                  {STALL_SIZE_OPTIONS.map((option) => (
+                    <SelectItem key={option} value={option}>
+                      {option}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <FieldError message={error} />
+    </div>
+  );
+}
 
 function EventDeliverableList({
   eventId,
@@ -755,6 +895,12 @@ export function ChapterEventDeliverables({
               </div>
               <FieldError message={errors[`rep-slots-${ep.eventId}`]} />
             </div>
+
+            <StallNumbersField
+              ep={ep}
+              patchEvent={patchEvent}
+              error={errors[`stall-numbers-${ep.eventId}`]}
+            />
           </div>
         </motion.section>
       ))}

@@ -269,7 +269,7 @@ vi.mock("@/lib/server/prisma", () => ({
         if (!conversationRecord || conversationRecord.waId !== where.waId) return null;
         return conversationRecord;
       },
-      findMany: (...args: unknown[]) => conversationFindManyMock(...args),
+      findMany: () => conversationFindManyMock(),
     },
   },
 }));

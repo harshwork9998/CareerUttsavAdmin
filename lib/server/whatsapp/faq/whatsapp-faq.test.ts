@@ -700,7 +700,8 @@ describe("whatsapp faq knowledge and routing", () => {
     });
     expect(passMock).not.toHaveBeenCalled();
     expect(String((missing?.actions[0] as { body?: string }).body).toLowerCase()).toContain("registration");
-    expect(missing?.conversation).toBeUndefined();
+    expect(missing).not.toBeNull();
+    expect("conversation" in (missing ?? {})).toBe(false);
   });
 
   it("sends the seminar poster for programme and engineering questions without inventing times", async () => {

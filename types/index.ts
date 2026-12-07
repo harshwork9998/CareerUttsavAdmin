@@ -335,6 +335,19 @@ export interface PartnerDeliverable {
   isCustom?: boolean;
 }
 
+/** Admin-owned stall allocation for one event (display identifier + optional size override). */
+export interface PartnerStallAllocation {
+  identifier: string;
+  /** Normalized key for uniqueness; present on API responses from Admin/portal. */
+  identifierKey: string;
+  /** When set, overrides the package default stall size for this stall only. */
+  stallSizeOption?: string;
+  /** Effective stall size option after resolving package default (read-only convenience). */
+  resolvedStallSizeOption?: string;
+  sortOrder?: number;
+  fabrication?: import("@/lib/partner-stall-fabrication").StallFabricationSpec;
+}
+
 /** Per-event sponsorship package — tier, deliverables, and seminar slot budget */
 export interface PartnerEventPartnership {
   eventId: string;
@@ -349,6 +362,8 @@ export interface PartnerEventPartnership {
   representativeSlotCount?: number;
   /** Last successful partner-originated submission change for this event. */
   partnerPortalLastActivityAt?: string;
+  /** Admin-managed stall numbers for this event (optional). */
+  stallAllocations?: PartnerStallAllocation[];
 }
 
 export interface Partner {

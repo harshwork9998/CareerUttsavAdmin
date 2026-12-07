@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CURRENT_EVENT_ID } from "@/lib/current-events";
-import { __setRegistrationAttemptStoreForTests } from "@/lib/server/registration-attempt-store";
+import {
+  __resetRegistrationAttemptStoreForTests,
+  __setRegistrationAttemptStoreForTests,
+} from "@/lib/server/registration-attempt-store";
 import {
   REGISTRATION_BOARD_OPTIONS,
   REGISTRATION_CLASS_OPTIONS,
@@ -32,6 +35,9 @@ const getSeminarsMock = vi.fn();
 const getCatalogMock = vi.fn();
 const generateQrMock = vi.fn();
 const generatePassMock = vi.fn();
+const findInProgressWhatsAppRegistrationAttemptMock = vi.hoisted(() =>
+  vi.fn()
+);
 
 vi.mock("@/lib/server/registration-service", () => ({
   createStudentRegistration: (...args: unknown[]) =>
@@ -74,6 +80,17 @@ vi.mock("@/lib/server/whatsapp/event-pass", async () => {
 vi.mock("@/lib/server/whatsapp/whatsapp-post-registration-schedule", () => ({
   schedulePostRegistrationGrowthTriggers: vi.fn(async () => ({ scheduled: true })),
 }));
+
+vi.mock("@/lib/server/registration-attempt-store", async (importOriginal) => {
+  const actual = await importOriginal<
+    typeof import("@/lib/server/registration-attempt-store")
+  >();
+  return {
+    ...actual,
+    findInProgressWhatsAppRegistrationAttempt:
+      findInProgressWhatsAppRegistrationAttemptMock,
+  };
+});
 
 import { completeWhatsAppRegistrationForConversation } from "@/lib/server/whatsapp/whatsapp-registration-completion";
 import { getRegistrationForApi } from "@/lib/server/registration-service";
@@ -143,6 +160,7 @@ describe("whatsapp registration meta e2e (mocked)", () => {
     __setRegistrationAttemptStoreForTests([]);
     outboundTypes.length = 0;
     vi.clearAllMocks();
+    findInProgressWhatsAppRegistrationAttemptMock.mockResolvedValue(null);
 
     process.env.WHATSAPP_ACCESS_TOKEN = "test-access-token-local-only";
     process.env.WHATSAPP_PHONE_NUMBER_ID = "123456789012345";
@@ -196,6 +214,7 @@ describe("whatsapp registration meta e2e (mocked)", () => {
   });
 
   afterEach(() => {
+    __resetRegistrationAttemptStoreForTests();
     process.env = { ...originalEnv };
     setMetaClientFetchForTests(null);
     vi.restoreAllMocks();
@@ -242,6 +261,10 @@ describe("whatsapp registration meta e2e (mocked)", () => {
       )
     ).toBe(false);
     expect(createStudentRegistrationMock).toHaveBeenCalledOnce();
+    expect(findInProgressWhatsAppRegistrationAttemptMock).toHaveBeenCalledWith({
+      eventId: CURRENT_EVENT_ID,
+      waId: WA_ID,
+    });
     expect(createStudentRegistrationMock.mock.calls[0]?.[1]).toEqual({
       trustedInternalRegistration: true,
       attemptId: null,
@@ -354,6 +377,7 @@ describe("whatsapp registration completion delivery failures (mocked)", () => {
 
   beforeEach(() => {
     __setRegistrationAttemptStoreForTests([]);
+    findInProgressWhatsAppRegistrationAttemptMock.mockResolvedValue(null);
     process.env.WHATSAPP_ACCESS_TOKEN = "test-access-token-local-only";
     process.env.WHATSAPP_PHONE_NUMBER_ID = "123456789012345";
     process.env.WHATSAPP_GRAPH_API_VERSION = "v22.0";
@@ -362,6 +386,7 @@ describe("whatsapp registration completion delivery failures (mocked)", () => {
   });
 
   afterEach(() => {
+    __resetRegistrationAttemptStoreForTests();
     process.env = { ...originalEnv };
     setMetaClientFetchForTests(null);
     vi.restoreAllMocks();

@@ -51,6 +51,10 @@ describe("whatsapp event venue location", () => {
 
   it("validates native location actions before send", () => {
     const action = buildWhatsAppEventVenueLocationAction();
+    expect(action.type).toBe("LOCATION");
+    if (action.type !== "LOCATION") {
+      throw new Error("expected LOCATION action");
+    }
     expect(validateWhatsAppLocationAction(action)).toEqual({ ok: true });
   });
 

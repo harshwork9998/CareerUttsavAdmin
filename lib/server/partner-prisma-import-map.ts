@@ -1,3 +1,7 @@
+import {
+  stallAllocationId,
+  validateAndNormalizeStallAllocations,
+} from "@/lib/partner-stall-allocation";
 import { seminarTitleWithoutConfirmationMarker } from "@/lib/seminar-assignment-confirmation";
 import { Prisma } from "@/lib/generated/prisma/client";
 import type {
@@ -25,6 +29,8 @@ export type MappedPartnerEventPartnership =
   Prisma.PartnerEventPartnershipCreateManyInput;
 export type MappedPartnerSeminarSlotAssignment =
   Prisma.PartnerSeminarSlotAssignmentCreateManyInput;
+export type MappedPartnerEventStallAllocation =
+  Prisma.PartnerEventStallAllocationCreateManyInput;
 
 export type PartnerImportPlan = {
   spocs: MappedSpoc[];
@@ -236,6 +242,34 @@ export function mapPartnerEventPartnerships(
       partnership.partnerPortalLastActivityAt
     ),
   }));
+}
+
+export function mapPartnerEventStallAllocations(
+  partner: Partner
+): MappedPartnerEventStallAllocation[] {
+  const rows: MappedPartnerEventStallAllocation[] = [];
+  for (const partnership of resolvePartnershipsForImport(partner)) {
+    const allocations = validateAndNormalizeStallAllocations({
+      partnership,
+      existing: partnership.stallAllocations ?? [],
+    });
+    for (const allocation of allocations) {
+      rows.push({
+        id: stallAllocationId(
+          partner.id,
+          partnership.eventId,
+          allocation.identifierKey
+        ),
+        partnershipId: partnershipId(partner.id, partnership.eventId),
+        eventId: partnership.eventId,
+        identifier: allocation.identifier,
+        identifierKey: allocation.identifierKey,
+        stallSizeOption: allocation.stallSizeOption ?? null,
+        sortOrder: allocation.sortOrder ?? 0,
+      });
+    }
+  }
+  return rows;
 }
 
 export function mapPartnerSeminarSlotAssignments(

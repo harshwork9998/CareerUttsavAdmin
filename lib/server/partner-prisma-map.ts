@@ -1,4 +1,5 @@
 import { seminarTitleWithoutConfirmationMarker } from "@/lib/seminar-assignment-confirmation";
+import { enrichStallAllocations } from "@/lib/partner-stall-allocation";
 import { Prisma } from "@/lib/generated/prisma/client";
 import type {
   Partner,
@@ -14,16 +15,50 @@ import type {
   Spoc,
 } from "@/types";
 
+/** Full partner graph for Admin list/detail and persistence writes. */
+export const partnerPrismaIncludeWithStallAllocations = {
+  eventLinks: true,
+  eventPartnerships: {
+    include: {
+      seminarSlotAssignments: true,
+      stallAllocations: true,
+    },
+  },
+} satisfies Prisma.PartnerInclude;
+
+/**
+ * Lighter include for seminar capacity / seat occupancy (no stall allocation rows).
+ */
+export const partnerPrismaIncludeForSeminarOccupancy = {
+  eventLinks: true,
+  eventPartnerships: {
+    include: {
+      seminarSlotAssignments: true,
+    },
+  },
+} satisfies Prisma.PartnerInclude;
+
 export type PrismaPartnerRecord = Prisma.PartnerGetPayload<{
-  include: {
-    eventLinks: true;
-    eventPartnerships: {
-      include: {
-        seminarSlotAssignments: true;
-      };
-    };
-  };
+  include: typeof partnerPrismaIncludeWithStallAllocations;
 }>;
+
+export type PrismaPartnerSeminarOccupancyRecord = Prisma.PartnerGetPayload<{
+  include: typeof partnerPrismaIncludeForSeminarOccupancy;
+}>;
+
+export type PrismaPartnerMappableRecord =
+  | PrismaPartnerRecord
+  | PrismaPartnerSeminarOccupancyRecord;
+
+function readPartnershipStallRows(
+  partnership:
+    | PrismaPartnerRecord["eventPartnerships"][number]
+    | PrismaPartnerSeminarOccupancyRecord["eventPartnerships"][number]
+) {
+  return "stallAllocations" in partnership
+    ? [...(partnership.stallAllocations ?? [])]
+    : [];
+}
 
 export type PrismaSpocRecord = Prisma.SpocGetPayload<Record<string, never>>;
 
@@ -71,7 +106,7 @@ export function mapPrismaSpocToApi(record: PrismaSpocRecord): Spoc {
   };
 }
 
-export function mapPrismaPartnerToApi(record: PrismaPartnerRecord): Partner {
+export function mapPrismaPartnerToApi(record: PrismaPartnerMappableRecord): Partner {
   const legacyDeliverables = readJsonValue<PartnerDeliverable[]>(
     record.legacyDeliverables
   );
@@ -93,6 +128,36 @@ export function mapPrismaPartnerToApi(record: PrismaPartnerRecord): Partner {
       partnerPortalLastActivityAt: optionalIso(
         partnership.partnerPortalLastActivityAt
       ),
+      stallAllocations: (() => {
+        const stallRows = readPartnershipStallRows(partnership);
+        return stallRows.length > 0
+          ? enrichStallAllocations(
+              {
+                eventId: partnership.eventId,
+                deliverables: readJsonArray<PartnerDeliverable>(
+                  partnership.deliverables
+                ),
+                seminarSlotCount: partnership.seminarSlotCount ?? 0,
+                representativeSlotCount: partnership.representativeSlotCount ?? 0,
+              },
+              stallRows
+                .sort((a, b) => a.sortOrder - b.sortOrder)
+                .map((row) => ({
+                  identifier: row.identifier,
+                  identifierKey: row.identifierKey,
+                  stallSizeOption: row.stallSizeOption ?? undefined,
+                  sortOrder: row.sortOrder,
+                }))
+            ).map((row) => ({
+              identifier: row.identifier,
+              identifierKey: row.identifierKey,
+              stallSizeOption: row.stallSizeOption,
+              resolvedStallSizeOption: row.fabrication.stallSizeOption,
+              sortOrder: row.sortOrder,
+              fabrication: row.fabrication,
+            }))
+          : undefined;
+      })(),
     }));
 
   const seminarSlotAssignments: PartnerSeminarSlotAssignment[] =
@@ -175,7 +240,9 @@ export function mapPrismaPartnerToApi(record: PrismaPartnerRecord): Partner {
   return partner;
 }
 
-export function mapPrismaPartnersToApi(records: PrismaPartnerRecord[]): Partner[] {
+export function mapPrismaPartnersToApi(
+  records: PrismaPartnerMappableRecord[]
+): Partner[] {
   return records.map(mapPrismaPartnerToApi);
 }
 

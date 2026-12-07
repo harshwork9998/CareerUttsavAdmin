@@ -18,6 +18,10 @@ export type PartnerCommunicationMetadata = {
   incompleteSpeakerSeminarIds?: string[];
   assignmentFingerprint?: string;
   confirmationTimestamp?: string;
+  allocationFingerprint?: string;
+  emailSubject?: string;
+  htmlSnapshot?: string;
+  sendIdempotencyKey?: string;
 };
 
 export type PartnerCommunicationLogEntry = {
@@ -76,13 +80,21 @@ function sanitizeMetadata(
   const incompleteSpeakerSeminarIds = cleanList(metadata.incompleteSpeakerSeminarIds);
   const assignmentFingerprint = cleanString(metadata.assignmentFingerprint);
   const confirmationTimestamp = cleanString(metadata.confirmationTimestamp);
+  const allocationFingerprint = cleanString(metadata.allocationFingerprint);
+  const emailSubject = cleanString(metadata.emailSubject);
+  const htmlSnapshot = cleanString(metadata.htmlSnapshot);
+  const sendIdempotencyKey = cleanString(metadata.sendIdempotencyKey);
   if (
     pendingKeys.length === 0 &&
     pendingLabels.length === 0 &&
     seminarIds.length === 0 &&
     incompleteSpeakerSeminarIds.length === 0 &&
     !assignmentFingerprint &&
-    !confirmationTimestamp
+    !confirmationTimestamp &&
+    !allocationFingerprint &&
+    !emailSubject &&
+    !htmlSnapshot &&
+    !sendIdempotencyKey
   ) {
     return null;
   }
@@ -93,6 +105,10 @@ function sanitizeMetadata(
     ...(incompleteSpeakerSeminarIds.length ? { incompleteSpeakerSeminarIds } : {}),
     ...(assignmentFingerprint ? { assignmentFingerprint } : {}),
     ...(confirmationTimestamp ? { confirmationTimestamp } : {}),
+    ...(allocationFingerprint ? { allocationFingerprint } : {}),
+    ...(emailSubject ? { emailSubject } : {}),
+    ...(htmlSnapshot ? { htmlSnapshot } : {}),
+    ...(sendIdempotencyKey ? { sendIdempotencyKey } : {}),
   };
 }
 

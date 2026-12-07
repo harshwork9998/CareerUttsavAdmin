@@ -10,6 +10,7 @@ export const COMMUNICATION_NAMES: Record<PartnerCommunicationType, string> = {
   SPEAKER_DETAILS_REQUEST: "Speaker Details Request",
   SPEAKER_DETAILS_RECEIVED: "Speaker Details Received",
   PARTICIPATION_READINESS: "Participation Readiness Confirmation",
+  STALL_ALLOCATION_COMMUNICATION: "Stall Allocation Communication",
 };
 
 const REMINDER_TYPES = new Set<PartnerCommunicationType>([

@@ -80,10 +80,7 @@ function lockedClaims(panelistSlots: number, holders: Row[]) {
         return holders.filter((row) => row.partnership.partnerId !== excluded);
       },
     },
-  } as SeminarCapacityTransaction & {
-    seminarSessionRoster: { findMany: () => Promise<[]> };
-    partner: { findMany: () => Promise<[]> };
-  };
+  } satisfies SeminarCapacityTransaction;
 
   async function claim(id: string) {
     try {

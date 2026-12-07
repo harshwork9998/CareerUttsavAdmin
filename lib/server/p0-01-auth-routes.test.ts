@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ROLE_ID_BY_NAME } from "@/constants";
+import type { PartnerPortalPartnerDto } from "@/lib/server/partner-portal-dto";
 import type { Partner, Registration, User } from "@/types";
 
 const SERVICE_SECRET = "test-partner-portal-service-secret";
@@ -618,11 +619,15 @@ describe("P0-01 API authorization", () => {
       vi.mocked(getPartnerPortalDtoForApi).mockResolvedValueOnce({
         id: "partner-001",
         name: "Test University",
+        city: "Bengaluru",
+        state: "Karnataka",
+        eventIds: ["evt-001"],
+        stage: "Confirmed",
         portalLogin: "partner@test.edu",
         eventPartnerships: [],
         seminarSlotAssignments: [],
         portalDocuments: [],
-      } as Partner);
+      } satisfies PartnerPortalPartnerDto);
       const response = await partnerPortalPartnerGet(
         new Request("http://localhost/api/partner-portal/partners/partner-001", {
           headers: serviceHeaders(),

@@ -4,28 +4,28 @@ import { portalLoginLookupFilter } from "@/lib/partner-login-identity";
 import {
   mapPartnerEventLinks,
   mapPartnerEventPartnerships,
+  mapPartnerEventStallAllocations,
   mapPartnerSeminarSlotAssignments,
   mapPartnerSourceToPrisma,
 } from "@/lib/server/partner-prisma-import-map";
 import {
   mapPrismaPartnerToApi,
   mapPrismaPartnersToApi,
+  partnerPrismaIncludeWithStallAllocations,
   type PrismaPartnerRecord,
 } from "@/lib/server/partner-prisma-map";
+import {
+  StallAllocationConflictError,
+  StallAllocationValidationError,
+} from "@/lib/partner-stall-allocation";
 import { SEMINAR_WRONG_EVENT, SeminarAllocationWriteError } from "@/lib/seminar-allocation";
+import { isPrismaUniqueConstraintError } from "@/lib/server/partner-prisma-map";
 import { assertSeminarCapacityInTransaction } from "@/lib/server/seminar-capacity-lock";
 import { prisma } from "@/lib/server/prisma";
 import { listEventsForApi } from "@/lib/server/event-service";
 import type { Partner } from "@/types";
 
-const partnerInclude = {
-  eventLinks: true,
-  eventPartnerships: {
-    include: {
-      seminarSlotAssignments: true,
-    },
-  },
-} satisfies Prisma.PartnerInclude;
+const partnerInclude = partnerPrismaIncludeWithStallAllocations;
 
 async function enrichPartners(partners: Partner[]): Promise<Partner[]> {
   const events = await listEventsForApi();
@@ -112,6 +112,13 @@ async function replacePartnerRelations(
       },
     },
   });
+  await tx.partnerEventStallAllocation.deleteMany({
+    where: {
+      partnership: {
+        partnerId: partner.id,
+      },
+    },
+  });
   await tx.partnerEventPartnership.deleteMany({
     where: { partnerId: partner.id },
   });
@@ -132,6 +139,11 @@ async function replacePartnerRelations(
   const assignments = mapPartnerSeminarSlotAssignments(partner);
   if (assignments.length > 0) {
     await tx.partnerSeminarSlotAssignment.createMany({ data: assignments });
+  }
+
+  const stallAllocations = mapPartnerEventStallAllocations(partner);
+  if (stallAllocations.length > 0) {
+    await tx.partnerEventStallAllocation.createMany({ data: stallAllocations });
   }
 }
 
@@ -248,11 +260,20 @@ export async function createPrismaPartner(partner: Partner): Promise<Partner> {
   await assertPartnerRelationsValid(partner);
   const data = mapPartnerSourceToPrisma(partner);
 
-  await prisma.$transaction(async (tx) => {
-    await assertSeminarCapacityInTransaction(tx, partner);
-    await tx.partner.create({ data });
-    await replacePartnerRelations(tx, partner);
-  });
+  try {
+    await prisma.$transaction(async (tx) => {
+      await assertSeminarCapacityInTransaction(tx, partner);
+      await tx.partner.create({ data });
+      await replacePartnerRelations(tx, partner);
+    });
+  } catch (error) {
+    if (isPrismaUniqueConstraintError(error)) {
+      throw new StallAllocationConflictError(
+        "One or more stall numbers are already allocated to another partner for this event."
+      );
+    }
+    throw error;
+  }
 
   const created = await getPrismaPartnerById(partner.id);
   if (!created) {
@@ -265,18 +286,27 @@ export async function updatePrismaPartner(partner: Partner): Promise<Partner> {
   await assertPartnerRelationsValid(partner);
   const data = mapPartnerSourceToPrisma(partner);
 
-  await prisma.$transaction(async (tx) => {
-    await assertSeminarCapacityInTransaction(tx, partner);
-    await tx.partner.update({
-      where: { id: partner.id },
-      data: {
-        ...data,
-        id: undefined,
-        createdAt: undefined,
-      },
+  try {
+    await prisma.$transaction(async (tx) => {
+      await assertSeminarCapacityInTransaction(tx, partner);
+      await tx.partner.update({
+        where: { id: partner.id },
+        data: {
+          ...data,
+          id: undefined,
+          createdAt: undefined,
+        },
+      });
+      await replacePartnerRelations(tx, partner);
     });
-    await replacePartnerRelations(tx, partner);
-  });
+  } catch (error) {
+    if (isPrismaUniqueConstraintError(error)) {
+      throw new StallAllocationConflictError(
+        "One or more stall numbers are already allocated to another partner for this event."
+      );
+    }
+    throw error;
+  }
 
   const updated = await getPrismaPartnerById(partner.id);
   if (!updated) {
