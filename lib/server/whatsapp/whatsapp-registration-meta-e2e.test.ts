@@ -25,6 +25,7 @@ import {
   type WhatsAppConversationState,
 } from "@/lib/server/whatsapp/registration-conversation";
 import { dispatchWhatsAppBotActions } from "@/lib/server/whatsapp/whatsapp-bot-dispatcher";
+import { WHATSAPP_ARTWORK_CATALOGUE_VERSION } from "@/lib/server/whatsapp/whatsapp-artwork-seminar-catalog";
 import { setMetaClientFetchForTests } from "@/lib/server/whatsapp/meta-client";
 
 const createStudentRegistrationMock = vi.fn();
@@ -406,6 +407,8 @@ describe("whatsapp registration completion delivery failures (mocked)", () => {
       college: "National Public School",
       city: "Bangalore",
       selectedSeminarIds: ["sem-2026-01", "sem-2026-02", "sem-2026-08"],
+      seminarArtworkCatalogueVersion: WHATSAPP_ARTWORK_CATALOGUE_VERSION,
+      seminarArtworkCatalogueAcknowledged: true,
       completedRegistrationId: null,
     };
     const completedConversation = {
@@ -492,6 +495,8 @@ describe("whatsapp registration completion delivery failures (mocked)", () => {
       college: "National Public School",
       city: "Bangalore",
       selectedSeminarIds: ["sem-2026-01", "sem-2026-02", "sem-2026-08"],
+      seminarArtworkCatalogueVersion: WHATSAPP_ARTWORK_CATALOGUE_VERSION,
+      seminarArtworkCatalogueAcknowledged: true,
       completedRegistrationId: null,
     });
 

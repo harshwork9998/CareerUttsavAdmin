@@ -32,6 +32,15 @@ import {
   seminarFinishAcknowledgementBody,
   WHATSAPP_SEMINAR_FINISH_BUTTON_TITLE,
   WHATSAPP_SEMINAR_FINISH_REMINDER_PROMPT,
+  artworkCatalogueRefreshActions,
+  canApplyArtworkNumericSelection,
+  hasCurrentWhatsAppArtworkCatalogue,
+  isArtworkCatalogueAcknowledgementInput,
+  isArtworkSeminarNumericSelectionInput,
+  markWhatsAppArtworkCatalogueAcknowledged,
+  markWhatsAppArtworkCatalogueShown,
+  WHATSAPP_ARTWORK_ACKNOWLEDGED_READY_PROMPT,
+  WHATSAPP_ARTWORK_ACKNOWLEDGEMENT_PROMPT,
   whatsAppSeminarPickerActions,
   type ArtworkSeminarResolution,
 } from "@/lib/server/whatsapp/whatsapp-artwork-seminar-catalog";
@@ -96,6 +105,9 @@ export type WhatsAppConversationState = {
   college: string | null;
   city: string | null;
   selectedSeminarIds: string[];
+  /** Set when the user has been shown the current WhatsApp seminar artwork catalogue. */
+  seminarArtworkCatalogueVersion?: number | null;
+  seminarArtworkCatalogueAcknowledged?: boolean | null;
   completedRegistrationId: string | null;
   registrationAttemptId?: string | null;
   attributionTrackingCode?: string | null;
@@ -274,6 +286,8 @@ export function createInitialConversationState(waId: string): WhatsAppConversati
     college: null,
     city: null,
     selectedSeminarIds: [],
+    seminarArtworkCatalogueVersion: null,
+    seminarArtworkCatalogueAcknowledged: null,
     completedRegistrationId: null,
     registrationAttemptId: null,
     attributionTrackingCode: null,
@@ -622,12 +636,13 @@ export function buildInvalidSeminarRecoveryResult(
   conversation: WhatsAppConversationState
 ): ConversationTurnResult {
   return {
-    conversation: {
+    conversation: markWhatsAppArtworkCatalogueShown({
       ...conversation,
       status: "ACTIVE",
       currentStep: "AWAITING_SEMINARS",
       selectedSeminarIds: [],
-    },
+      seminarArtworkCatalogueAcknowledged: false,
+    }),
     actions: [
       { type: "TEXT", body: WHATSAPP_STALE_SEMINAR_RECOVERY_MESSAGE },
       ...whatsAppSeminarPickerActions(),
@@ -649,6 +664,13 @@ function recoverIfStaleSeminarSelections(
 
   if (conversation.selectedSeminarIds.length === 0) {
     return null;
+  }
+
+  if (
+    !canApplyArtworkNumericSelection(conversation) &&
+    conversation.selectedSeminarIds.length > 0
+  ) {
+    return buildInvalidSeminarRecoveryResult(conversation);
   }
 
   const resolution = resolveArtworkSeminarSelection(eventArtworkSeminarOptions);
@@ -860,12 +882,13 @@ function migrateLegacySeminarFlow(
   conversation: WhatsAppConversationState
 ): ConversationTurnResult {
   return {
-    conversation: {
+    conversation: markWhatsAppArtworkCatalogueShown({
       ...conversation,
       status: "ACTIVE",
       currentStep: "AWAITING_SEMINARS",
       selectedSeminarIds: [],
-    },
+      seminarArtworkCatalogueAcknowledged: false,
+    }),
     actions: [
       {
         type: "TEXT",
@@ -1525,12 +1548,14 @@ What’s the name of your school / PU college?`,
       };
     }
     return {
-      conversation: {
-        ...conversation,
-        city: text.trim(),
-        status: "ACTIVE",
-        currentStep: "AWAITING_SEMINARS",
-      },
+      conversation: markWhatsAppArtworkCatalogueAcknowledged(
+        markWhatsAppArtworkCatalogueShown({
+          ...conversation,
+          city: text.trim(),
+          status: "ACTIVE",
+          currentStep: "AWAITING_SEMINARS",
+        })
+      ),
       actions: [
         { type: "TEXT", body: "Perfect 👍" },
         ...whatsAppSeminarPickerActions(),
@@ -1573,6 +1598,39 @@ What’s the name of your school / PU college?`,
         conversation,
         actions: whatsAppSeminarPickerActions(),
         refreshExpiry: false,
+      };
+    }
+
+    if (
+      isArtworkCatalogueAcknowledgementInput(text) &&
+      hasCurrentWhatsAppArtworkCatalogue(conversation.seminarArtworkCatalogueVersion)
+    ) {
+      return {
+        conversation: markWhatsAppArtworkCatalogueAcknowledged(conversation),
+        actions: [
+          {
+            type: "TEXT",
+            body: WHATSAPP_ARTWORK_ACKNOWLEDGED_READY_PROMPT,
+          },
+        ],
+        refreshExpiry: true,
+      };
+    }
+
+    if (
+      isArtworkSeminarNumericSelectionInput(text) &&
+      !canApplyArtworkNumericSelection(conversation)
+    ) {
+      return {
+        conversation: {
+          ...markWhatsAppArtworkCatalogueShown(conversation),
+          seminarArtworkCatalogueAcknowledged: false,
+        },
+        actions: [
+          ...artworkCatalogueRefreshActions(text),
+          { type: "TEXT", body: WHATSAPP_ARTWORK_ACKNOWLEDGEMENT_PROMPT },
+        ],
+        refreshExpiry: true,
       };
     }
 
@@ -1628,5 +1686,5 @@ What’s the name of your school / PU college?`,
 }
 
 export function isSupportedConversationMessageType(type: string): boolean {
-  return type === "text" || type === "interactive";
+  return type === "text" || type === "interactive" || type === "button";
 }

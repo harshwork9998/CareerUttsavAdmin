@@ -69,10 +69,18 @@ describe("whatsapp faq knowledge and routing", () => {
     passMock.mockResolvedValue("qr");
   });
 
-  it("includes 14 seminars without invented times or speakers", () => {
+  it("includes 14 seminars with approved IST timings and no speakers", () => {
     const knowledge = loadWhatsAppFaqKnowledge();
     expect(knowledge.seminars).toHaveLength(14);
-    expect(knowledge.seminars.every((row) => row.sessionTime === null && row.speaker === null)).toBe(true);
+    expect(
+      knowledge.seminars.every(
+        (row) =>
+          typeof row.sessionTime === "string" &&
+          row.sessionTime.includes("IST") &&
+          row.speaker === null
+      )
+    ).toBe(true);
+    expect(knowledge.seminars[10]?.title).toContain("Defence Services");
     expect(knowledge.report.excluded.some((row) => row.id === "CU-004")).toBe(true);
     expect(knowledge.report.excluded.some((row) => row.id === "CU-139")).toBe(true);
     expect(knowledge.entries.some((row) => row.id === "CU-004")).toBe(false);
@@ -147,7 +155,7 @@ describe("whatsapp faq knowledge and routing", () => {
       seminarOptions: [],
       seminarDayCatalog: catalog,
     });
-    expect(result?.actions.some((action) => action.type === "MEDIA" && action.filename === "career-uttsav-2026-seminars.png")).toBe(true);
+    expect(result?.actions.some((action) => action.type === "MEDIA" && action.filename === "career-uttsav-2026-seminars-v2.png")).toBe(true);
   });
 
   it("resends a pass only when this number owns the registration", async () => {
@@ -724,7 +732,7 @@ describe("whatsapp faq knowledge and routing", () => {
     const body = String((engineering?.actions[0] as { body?: string }).body);
     expect(body.toLowerCase()).toContain("engineering");
     expect(body).not.toMatch(/\b\d{1,2}:\d{2}\s*(am|pm)\b/i);
-    expect(engineering?.actions.some((action) => action.type === "MEDIA" && action.filename === "career-uttsav-2026-seminars.png")).toBe(true);
+    expect(engineering?.actions.some((action) => action.type === "MEDIA" && action.filename === "career-uttsav-2026-seminars-v2.png")).toBe(true);
   });
 
   it("stops extra lookups at the configured hourly limit and keeps the $4 cap", async () => {

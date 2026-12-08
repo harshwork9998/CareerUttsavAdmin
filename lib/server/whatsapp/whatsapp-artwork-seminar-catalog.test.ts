@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { CAREER_UTTSAV_SEMINARS } from "@/features/dashboard/seminars";
 import { CAREER_UTTSAV_2026_ARTWORK_EVENT_SEMINARS } from "@/lib/server/career-uttsav-2026-artwork-event-seminars";
 import {
   REGISTRATION_INTERACTIVE_IDS,
@@ -10,9 +9,15 @@ import {
   validateWhatsAppButtonAction,
 } from "@/lib/server/whatsapp/meta-action-mapper";
 import {
+  APPROVED_WHATSAPP_ARTWORK_SEMINAR_LABELS,
   ArtworkSeminarMappingError,
+  WHATSAPP_ARTWORK_SLOT_11_NUMBER,
   WHATSAPP_ARTWORK_SEMINAR_DEFINITIONS,
+  WHATSAPP_SEMINAR_ARTWORK_FILENAME,
   WHATSAPP_SEMINAR_ARTWORK_PATH,
+  artworkCatalogueRefreshActions,
+  isArtworkSeminarNumericSelectionInput,
+  WHATSAPP_ARTWORK_SLOT_11_DEFENCE_NOTICE,
   WHATSAPP_SEMINAR_IMAGE_CAPTION,
   buildSeminarArtworkSummaryBody,
   buildWhatsAppSeminarPickerMediaAction,
@@ -29,11 +34,11 @@ describe("whatsapp artwork seminar catalog", () => {
   const eventOptions = buildTestEventArtworkSeminarOptions();
   const resolution = resolveArtworkSeminarSelection(eventOptions);
 
-  it("defines exactly 14 artwork seminars with the canonical titles", () => {
+  it("defines exactly 14 artwork seminars with approved artwork labels", () => {
     expect(WHATSAPP_ARTWORK_SEMINAR_DEFINITIONS).toHaveLength(14);
     expect(
       WHATSAPP_ARTWORK_SEMINAR_DEFINITIONS.map((definition) => definition.title)
-    ).toEqual([...CAREER_UTTSAV_SEMINARS]);
+    ).toEqual([...APPROVED_WHATSAPP_ARTWORK_SEMINAR_LABELS]);
     expect(
       WHATSAPP_ARTWORK_SEMINAR_DEFINITIONS.map((definition) => definition.number)
     ).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
@@ -90,12 +95,19 @@ describe("whatsapp artwork seminar catalog", () => {
 
   it("maps #1 and #11 to dedicated event records", () => {
     expect(resolution.numberToId.get(1)).toBe("sem-2026-01");
-    expect(resolution.numberToId.get(11)).toBe("sem-2026-11");
+    expect(resolution.numberToId.get(WHATSAPP_ARTWORK_SLOT_11_NUMBER)).toBe(
+      "sem-2026-11"
+    );
+    expect(resolution.idToTitle.get("sem-2026-11")).toBe(
+      APPROVED_WHATSAPP_ARTWORK_SEMINAR_LABELS[10]
+    );
   });
 
-  it("maps #3 unambiguously to Design, Architecture & Creative Careers", () => {
+  it("maps #3 unambiguously to sem-2026-03 using artwork label", () => {
     expect(resolution.numberToId.get(3)).toBe("sem-2026-03");
-    expect(resolution.idToTitle.get("sem-2026-03")).toBe(CAREER_UTTSAV_SEMINARS[2]);
+    expect(resolution.idToTitle.get("sem-2026-03")).toBe(
+      APPROVED_WHATSAPP_ARTWORK_SEMINAR_LABELS[2]
+    );
   });
 
   it("does not share IDs between #2 and #12 or #4 and #10", () => {
@@ -124,9 +136,9 @@ describe("whatsapp artwork seminar catalog", () => {
       ["sem-2026-02", "sem-2026-08", "sem-2026-14"],
       resolution
     );
-    expect(body).toContain(`Day 1\n• ${CAREER_UTTSAV_SEMINARS[1]}`);
-    expect(body).toContain(`Day 2\n• ${CAREER_UTTSAV_SEMINARS[7]}`);
-    expect(body).toContain(`• ${CAREER_UTTSAV_SEMINARS[13]}`);
+    expect(body).toContain(`Day 1\n• ${APPROVED_WHATSAPP_ARTWORK_SEMINAR_LABELS[1]}`);
+    expect(body).toContain(`Day 2\n• ${APPROVED_WHATSAPP_ARTWORK_SEMINAR_LABELS[7]}`);
+    expect(body).toContain(`• ${APPROVED_WHATSAPP_ARTWORK_SEMINAR_LABELS[13]}`);
     expect(body).not.toContain("New-age Engineering Careers");
     expect(body).not.toContain("How to score well in Board Exams?");
   });
@@ -134,7 +146,7 @@ describe("whatsapp artwork seminar catalog", () => {
   it("omits an empty day heading", () => {
     const body = buildSeminarArtworkSummaryBody(["sem-2026-02"], resolution);
     expect(body).toContain("Day 1");
-    expect(body).toContain(CAREER_UTTSAV_SEMINARS[1]);
+    expect(body).toContain(APPROVED_WHATSAPP_ARTWORK_SEMINAR_LABELS[1]);
     expect(body).not.toContain("Day 2");
   });
 
@@ -164,24 +176,34 @@ describe("whatsapp artwork seminar catalog", () => {
     const action = buildWhatsAppSeminarPickerMediaAction();
     expect(action.type).toBe("MEDIA");
     if (action.type !== "MEDIA") return;
-    expect(action.filename).toBe("career-uttsav-2026-seminars.png");
+    expect(action.filename).toBe(WHATSAPP_SEMINAR_ARTWORK_FILENAME);
     expect(action.caption).toBe(WHATSAPP_SEMINAR_IMAGE_CAPTION);
     expect(WHATSAPP_SEMINAR_ARTWORK_PATH).toBe(
-      "public/whatsapp/career-uttsav-2026-seminars.png"
+      `public/whatsapp/${WHATSAPP_SEMINAR_ARTWORK_FILENAME}`
     );
     expect(action.contentBase64.length).toBeGreaterThan(100);
   });
 
-  it("aligns JSON fixture event seminars with artwork definitions", () => {
+  it("aligns artwork slot numbers with canonical sem-2026-NN event IDs", () => {
     expect(CAREER_UTTSAV_2026_ARTWORK_EVENT_SEMINARS).toHaveLength(14);
     for (const definition of WHATSAPP_ARTWORK_SEMINAR_DEFINITIONS) {
-      const eventRow = CAREER_UTTSAV_2026_ARTWORK_EVENT_SEMINARS.find(
-        (seminar) => seminar.title === definition.title
-      );
-      expect(eventRow?.id).toBe(
-        resolution.numberToId.get(definition.number)
+      expect(resolution.numberToId.get(definition.number)).toBe(
+        `sem-2026-${String(definition.number).padStart(2, "0")}`
       );
     }
+  });
+
+  it("flags catalogue refresh when slot 11 appears in stale numeric input", () => {
+    expect(isArtworkSeminarNumericSelectionInput("11")).toBe(true);
+    const actions = artworkCatalogueRefreshActions("2,11");
+    expect(
+      actions.some(
+        (action) =>
+          action.type === "TEXT" &&
+          action.body === WHATSAPP_ARTWORK_SLOT_11_DEFENCE_NOTICE
+      )
+    ).toBe(true);
+    expect(actions.some((action) => action.type === "MEDIA")).toBe(true);
   });
 
   it("uses Continue as the visible 2h reminder button within Meta limits", () => {

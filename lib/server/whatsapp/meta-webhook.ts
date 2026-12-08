@@ -20,6 +20,9 @@ export type NormalizedWhatsAppMessage = {
   textBody?: string;
   interactiveReplyId?: string;
   interactiveReplyTitle?: string;
+  /** Meta template quick-reply buttons (message.type === "button"). */
+  templateButtonText?: string;
+  templateButtonPayload?: string;
 };
 
 type MetaWebhookMessage = {
@@ -32,6 +35,10 @@ type MetaWebhookMessage = {
     type?: string;
     button_reply?: { id?: string; title?: string };
     list_reply?: { id?: string; title?: string };
+  };
+  button?: {
+    text?: string;
+    payload?: string;
   };
 };
 
@@ -201,6 +208,15 @@ export function extractNormalizedWhatsAppMessages(
           normalized.textBody = message.text.body;
         }
 
+        if (message.type === "button" && message.button) {
+          if (message.button.text?.trim()) {
+            normalized.templateButtonText = message.button.text;
+          }
+          if (message.button.payload?.trim()) {
+            normalized.templateButtonPayload = message.button.payload;
+          }
+        }
+
         if (interactiveReply.id) {
           normalized.interactiveReplyId = interactiveReply.id;
         }
@@ -333,5 +349,8 @@ export function safeLogIncomingWhatsAppMessage(
     sender: maskWaId(message.waId),
     hasTextBody: Boolean(message.textBody),
     hasInteractiveReply: Boolean(message.interactiveReplyId),
+    hasTemplateButton: Boolean(
+      message.templateButtonText || message.templateButtonPayload
+    ),
   });
 }

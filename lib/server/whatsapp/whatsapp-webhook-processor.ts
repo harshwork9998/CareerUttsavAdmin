@@ -11,6 +11,7 @@ import {
   extractNormalizedWhatsAppStatuses,
   maskWaId,
   parseMetaWebhookPayload,
+  safeLogIncomingWhatsAppMessage,
   safeLogWhatsAppDeliveryStatus,
   type NormalizedWhatsAppMessage,
 } from "@/lib/server/whatsapp/meta-webhook";
@@ -44,6 +45,48 @@ import {
   getWhatsAppSeminarOptions,
 } from "@/lib/server/whatsapp/whatsapp-seminar-context";
 import { runSerializedForWaId } from "@/lib/server/whatsapp/whatsapp-wa-id-serializer";
+import {
+  resolveTemplateQuickReplyButton,
+} from "@/lib/server/whatsapp/whatsapp-template-quick-reply";
+
+function safeLogUnsupportedTemplateButton(message: NormalizedWhatsAppMessage): void {
+  console.info("[whatsapp-webhook] unsupported template button", {
+    messageId: message.messageId,
+    messageType: message.type,
+    sender: maskWaId(message.waId),
+    hasButtonText: Boolean(message.templateButtonText?.trim()),
+    hasButtonPayload: Boolean(message.templateButtonPayload?.trim()),
+  });
+}
+
+function prepareConversationInboundMessage(
+  message: NormalizedWhatsAppMessage
+):
+  | { kind: "proceed"; message: NormalizedWhatsAppMessage }
+  | { kind: "opt_out"; optOutText: string }
+  | { kind: "ignore_unknown_template_button" } {
+  const quickReply = resolveTemplateQuickReplyButton(message);
+  if (!quickReply) {
+    return { kind: "proceed", message };
+  }
+
+  if (quickReply.kind === "opt_out") {
+    return { kind: "opt_out", optOutText: quickReply.optOutText };
+  }
+
+  if (quickReply.kind === "unknown") {
+    return { kind: "ignore_unknown_template_button" };
+  }
+
+  return {
+    kind: "proceed",
+    message: {
+      ...message,
+      type: "text",
+      textBody: quickReply.registrationText,
+    },
+  };
+}
 
 function toIncomingMessage(
   message: NormalizedWhatsAppMessage
@@ -104,17 +147,33 @@ async function processInboundUserMessageSerialized(
     return;
   }
 
-  if (await handleInboundOptOutIfNeeded({ waId, text: message.textBody })) {
+  const prepared = prepareConversationInboundMessage(message);
+  if (prepared.kind === "opt_out") {
+    if (await handleInboundOptOutIfNeeded({ waId, text: prepared.optOutText })) {
+      await markWhatsAppInboundMessageProcessed(message.messageId);
+    }
+    return;
+  }
+
+  if (prepared.kind === "ignore_unknown_template_button") {
+    safeLogUnsupportedTemplateButton(message);
+    await markWhatsAppInboundMessageProcessed(message.messageId);
+    return;
+  }
+
+  const inbound = prepared.message;
+
+  if (await handleInboundOptOutIfNeeded({ waId, text: inbound.textBody })) {
     await markWhatsAppInboundMessageProcessed(message.messageId);
     return;
   }
 
   const turnContext = await loadWhatsAppConversationTurnContext(waId);
 
-  if (!isSupportedConversationMessageType(message.type)) {
+  if (!isSupportedConversationMessageType(inbound.type)) {
     safeLogConversationProgress({
       messageId: message.messageId,
-      messageType: message.type,
+      messageType: inbound.type,
       waId,
       status: "ignored",
       currentStep: "unsupported",
@@ -126,7 +185,7 @@ async function processInboundUserMessageSerialized(
   const sessionExpired = await deleteExpiredWhatsAppConversation(waId);
   const existingConversation = turnContext.conversation;
   const keyword =
-    message.type === "text" ? parseFoodCouponKeyword(message.textBody) : null;
+    inbound.type === "text" ? parseFoodCouponKeyword(inbound.textBody) : null;
   if (
     keyword &&
     !foodCouponKeywordYieldsToRegistration(sessionExpired ? null : existingConversation)
@@ -148,7 +207,7 @@ async function processInboundUserMessageSerialized(
 
   const turn = await processWhatsAppRegistrationConversationTurnAsync({
     conversation: existingConversation,
-    message: toIncomingMessage(message),
+    message: toIncomingMessage(inbound),
     seminarOptions,
     eventArtworkSeminarOptions,
     seminarDayCatalog,
@@ -191,7 +250,7 @@ async function processInboundUserMessageSerialized(
     }
     safeLogConversationProgress({
       messageId: message.messageId,
-      messageType: message.type,
+      messageType: inbound.type,
       waId,
       status: saved.status,
       currentStep: saved.currentStep,
@@ -200,7 +259,7 @@ async function processInboundUserMessageSerialized(
   } else {
     safeLogConversationProgress({
       messageId: message.messageId,
-      messageType: message.type,
+      messageType: inbound.type,
       waId,
       status: saved.status,
       currentStep: saved.currentStep,
@@ -259,6 +318,7 @@ export async function processVerifiedWhatsAppWebhook(rawBody: string): Promise<v
 
   const messages = extractNormalizedWhatsAppMessages(payload);
   for (const message of messages) {
+    safeLogIncomingWhatsAppMessage(message);
     await processInboundUserMessage(message);
   }
 

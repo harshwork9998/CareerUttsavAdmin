@@ -25,7 +25,10 @@ import {
   registrationMatchesAllSeminars,
 } from "@/lib/registration-seminar-filters";
 import { registrationMatchesSearch } from "@/features/registrations/registration-table-config";
-import { WHATSAPP_ARTWORK_SEMINAR_DEFINITIONS } from "@/lib/server/whatsapp/whatsapp-artwork-seminar-catalog";
+import {
+  APPROVED_WHATSAPP_ARTWORK_SEMINAR_LABELS,
+  WHATSAPP_ARTWORK_SEMINAR_DEFINITIONS,
+} from "@/lib/server/whatsapp/whatsapp-artwork-seminar-catalog";
 import type { EventSeminar, StudentRegistration } from "@/types";
 
 const PRODUCTION_LEGACY: EventSeminar[] = [
@@ -205,7 +208,7 @@ describe("current versus legacy seminars", () => {
     );
     expect(
       rows.find((row) => row.name === CAREER_UTTSAV_SEMINARS[1])?.value
-    ).toBe(4);
+    ).toBe(6);
   });
 
   it("keeps the current seminar programme on the canonical 14 when legacy rows are also stored", () => {
@@ -262,11 +265,11 @@ describe("current versus legacy seminars", () => {
     ).not.toContain(PRODUCTION_LEGACY[1].title);
   });
 
-  it("keeps website and WhatsApp on the canonical 14", () => {
+  it("keeps website on the canonical 14 and WhatsApp artwork on approved labels", () => {
     expect(WHATSAPP_ARTWORK_SEMINAR_DEFINITIONS).toHaveLength(14);
     expect(
       WHATSAPP_ARTWORK_SEMINAR_DEFINITIONS.map((definition) => definition.title)
-    ).toEqual([...CAREER_UTTSAV_SEMINARS]);
+    ).toEqual([...APPROVED_WHATSAPP_ARTWORK_SEMINAR_LABELS]);
     for (const seminar of PRODUCTION_LEGACY) {
       expect(
         WHATSAPP_ARTWORK_SEMINAR_DEFINITIONS.map((definition) => definition.title)
@@ -280,28 +283,43 @@ describe("current versus legacy seminars", () => {
       ...html.matchAll(/class="reg-seminar-chip" data-value="([^"]+)"/g),
     ].map((match) => match[1]);
     expect(titles).toHaveLength(14);
-    expect(titles).toEqual([...CAREER_UTTSAV_SEMINARS]);
+    expect(titles).toEqual(
+      [...CAREER_UTTSAV_SEMINARS].map((title) => title.replace(/&/g, "&amp;"))
+    );
     for (const seminar of PRODUCTION_LEGACY) {
-      expect(html).not.toContain(seminar.title);
+      expect(titles).not.toContain(seminar.title);
     }
   });
 
-  it("keeps historical titles searchable while listing current seminars first", () => {
+  it("lists exactly 15 filter options and resolves legacy titles into canonical categories", () => {
     const options = buildRegistrationSeminarFilterOptions({
       eventTitles: [...PRODUCTION_LEGACY.map((seminar) => seminar.title), CANONICAL_ROW.title],
+      eventSeminarIds: [
+        ...PRODUCTION_LEGACY.map((seminar) => seminar.id),
+        ...CAREER_UTTSAV_SEMINARS.map(
+          (_, index) => `sem-2026-${String(index + 1).padStart(2, "0")}`
+        ),
+      ],
       registrationTitles: [PRODUCTION_LEGACY[0].title, "Offbeat Careers"],
     });
 
-    expect(options[0]?.value).toBe(CAREER_UTTSAV_SEMINARS[1]);
-    expect(options.map((option) => option.value)).toEqual(
-      expect.arrayContaining([
-        PRODUCTION_LEGACY[0].title,
-        "Offbeat Careers",
-      ])
+    expect(options).toHaveLength(15);
+    expect(options.at(-1)?.value).toBe(
+      "How to Fund Your Higher Education"
     );
+    expect(
+      registrationMatchesAllSeminars(student(["Offbeat Careers"]), [
+        "Beyond the Usual: Exploring Offbeat Careers",
+      ])
+    ).toBe(true);
     expect(
       registrationMatchesAllSeminars(student([PRODUCTION_LEGACY[0].title]), [
         PRODUCTION_LEGACY[0].title,
+      ])
+    ).toBe(false);
+    expect(
+      registrationMatchesAllSeminars(student([PRODUCTION_LEGACY[0].title]), [
+        "Beyond the Usual: Exploring Offbeat Careers",
       ])
     ).toBe(true);
   });

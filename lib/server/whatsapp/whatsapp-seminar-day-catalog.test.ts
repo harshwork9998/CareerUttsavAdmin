@@ -57,7 +57,12 @@ describe("whatsapp seminar day catalog", () => {
   const catalog = buildTestSeminarDayCatalog(options);
 
   it("leaves undecided canonical seminars out of the day list", () => {
-    const undecided = buildTestSeminarDayCatalog();
+    const withoutSchedule = buildTestSeminarOptions().map((option) => ({
+      ...option,
+      date: undefined,
+      startTime: undefined,
+    }));
+    const undecided = buildTestSeminarDayCatalog(withoutSchedule);
     expect(undecided.day1).toEqual([]);
     expect(undecided.day2).toEqual([]);
   });

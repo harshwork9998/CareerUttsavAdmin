@@ -2,15 +2,42 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 import {
-  CAREER_UTTSAV_SEMINARS,
   isLegacyCareerUttsavSeminarTitle,
   seminarTitlesMatch,
 } from "@/features/dashboard/seminars";
+import { CAREER_UTTSAV_2026_PREFERENCE_TITLES } from "@/lib/career-uttsav-2026-seminar-catalogue";
 import { CAREER_UTTSAV_2026_ARTWORK_EVENT_SEMINARS } from "@/lib/server/career-uttsav-2026-artwork-event-seminars";
 import type { SeminarOption, WhatsAppBotAction } from "@/lib/server/whatsapp/registration-conversation";
 
-export const WHATSAPP_SEMINAR_ARTWORK_PATH =
-  "public/whatsapp/career-uttsav-2026-seminars.png";
+export const WHATSAPP_SEMINAR_ARTWORK_FILENAME =
+  "career-uttsav-2026-seminars-v2.png";
+
+export const WHATSAPP_SEMINAR_ARTWORK_PATH = `public/whatsapp/${WHATSAPP_SEMINAR_ARTWORK_FILENAME}`;
+
+/** Increment when the WhatsApp seminar image or slot catalogue changes. */
+export const WHATSAPP_ARTWORK_CATALOGUE_VERSION = 2;
+
+/**
+ * Session titles as printed on the approved WhatsApp artwork (Dec 2026).
+ * Slot numbers 1–14 map to sem-2026-01 … sem-2026-14 by canonical ID.
+ */
+export const APPROVED_WHATSAPP_ARTWORK_SEMINAR_LABELS =
+  CAREER_UTTSAV_2026_PREFERENCE_TITLES;
+
+export const WHATSAPP_ARTWORK_SLOT_11_NUMBER = 11;
+
+export const WHATSAPP_ARTWORK_CATALOGUE_UPDATED_MESSAGE = `We’ve refreshed the seminar list for Career Uttsav 2026.
+
+Please use the updated session numbers in the image below before you reply.`;
+
+export const WHATSAPP_ARTWORK_SLOT_11_DEFENCE_NOTICE = `Note: Session 11 is now “Serving the Nation in Uniform: Careers in Defence Services” (it is no longer a funding session).`;
+
+export const WHATSAPP_ARTWORK_ACKNOWLEDGEMENT_PROMPT = `When you have the updated session list, reply OK (or type OK).
+
+Then send up to 3 session numbers from that image.`;
+
+export const WHATSAPP_ARTWORK_ACKNOWLEDGED_READY_PROMPT = `Great — reply with up to 3 session numbers from the image, separated by commas.
+Example: 2,8,14`;
 
 export const WHATSAPP_SEMINAR_IMAGE_CAPTION = `🎤 Now build your Career Uttsav shortlist.
 
@@ -67,7 +94,7 @@ export type ArtworkSeminarDefinition = {
 };
 
 export const WHATSAPP_ARTWORK_SEMINAR_DEFINITIONS: readonly ArtworkSeminarDefinition[] =
-  CAREER_UTTSAV_SEMINARS.map((title, index) => ({
+  APPROVED_WHATSAPP_ARTWORK_SEMINAR_LABELS.map((title, index) => ({
     number: index + 1,
     title,
     day: (index < 7 ? 1 : 2) as 1 | 2,
@@ -236,6 +263,78 @@ function isNumericToken(token: string): boolean {
   return /^[1-9][0-9]*$/.test(token);
 }
 
+export function isArtworkSeminarNumericSelectionInput(input: string): boolean {
+  const trimmed = input.trim();
+  if (!trimmed) {
+    return false;
+  }
+  const tokens = tokenizeSelectionInput(trimmed);
+  if (tokens.length === 0 || tokens.length > 3) {
+    return false;
+  }
+  return tokens.every(isNumericToken);
+}
+
+export function artworkCatalogueRefreshActions(input: string): WhatsAppBotAction[] {
+  const tokens = tokenizeSelectionInput(input.trim());
+  const includesSlot11 = tokens.some(
+    (token) => Number.parseInt(token, 10) === WHATSAPP_ARTWORK_SLOT_11_NUMBER
+  );
+  const actions: WhatsAppBotAction[] = [
+    { type: "TEXT", body: WHATSAPP_ARTWORK_CATALOGUE_UPDATED_MESSAGE },
+  ];
+  if (includesSlot11) {
+    actions.push({ type: "TEXT", body: WHATSAPP_ARTWORK_SLOT_11_DEFENCE_NOTICE });
+  }
+  actions.push(...whatsAppSeminarPickerActions());
+  return actions;
+}
+
+export function hasCurrentWhatsAppArtworkCatalogue(
+  seminarArtworkCatalogueVersion: number | null | undefined
+): boolean {
+  return seminarArtworkCatalogueVersion === WHATSAPP_ARTWORK_CATALOGUE_VERSION;
+}
+
+export function isArtworkCatalogueAcknowledgementInput(input: string): boolean {
+  const normalized = input.trim().toLowerCase();
+  return (
+    normalized === "ok" ||
+    normalized === "okay" ||
+    normalized === "yes" ||
+    normalized === "got it" ||
+    normalized === "done"
+  );
+}
+
+export function canApplyArtworkNumericSelection(input: {
+  seminarArtworkCatalogueVersion?: number | null;
+  seminarArtworkCatalogueAcknowledged?: boolean | null;
+}): boolean {
+  return (
+    hasCurrentWhatsAppArtworkCatalogue(input.seminarArtworkCatalogueVersion) &&
+    input.seminarArtworkCatalogueAcknowledged === true
+  );
+}
+
+export function markWhatsAppArtworkCatalogueShown<
+  T extends { seminarArtworkCatalogueVersion?: number | null },
+>(conversation: T): T {
+  return {
+    ...conversation,
+    seminarArtworkCatalogueVersion: WHATSAPP_ARTWORK_CATALOGUE_VERSION,
+  };
+}
+
+export function markWhatsAppArtworkCatalogueAcknowledged<
+  T extends { seminarArtworkCatalogueAcknowledged?: boolean | null },
+>(conversation: T): T {
+  return {
+    ...conversation,
+    seminarArtworkCatalogueAcknowledged: true,
+  };
+}
+
 export function parseArtworkSeminarSelectionInput(
   input: string,
   resolution: ArtworkSeminarResolution
@@ -386,7 +485,7 @@ export function buildWhatsAppSeminarPickerMediaAction(): WhatsAppBotAction {
   return {
     type: "MEDIA",
     mimeType: "image/png",
-    filename: "career-uttsav-2026-seminars.png",
+    filename: WHATSAPP_SEMINAR_ARTWORK_FILENAME,
     contentBase64: readWhatsAppSeminarArtworkBase64(),
     caption: WHATSAPP_SEMINAR_IMAGE_CAPTION,
   };

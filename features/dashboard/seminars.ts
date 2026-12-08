@@ -1,29 +1,18 @@
+import {
+  CAREER_UTTSAV_2026_PREFERENCE_TITLES,
+  CAREER_UTTSAV_2026_SEMINAR_CATALOGUE,
+  HISTORICAL_FUNDING_SEMINAR_TITLE,
+} from "@/lib/career-uttsav-2026-seminar-catalogue";
+
 /**
- * Current Career Uttsav seminar catalogue.
- * Website registration, WhatsApp artwork numbers, admin suggestions,
- * and current dashboard buckets all use this list.
- *
- * Historical registrations may still store LEGACY_CAREER_UTTSAV_SEMINARS.
- * Those titles stay readable and are not rewritten onto this list.
+ * Active 14-seminar preference titles for evt-001 (user-facing display strings).
+ * Identity and reconciliation use seminar ids (sem-2026-01 … sem-2026-14).
  */
-export const CAREER_UTTSAV_SEMINARS = [
-  "Do What You Love, Love What You Do",
-  "Engineering Next: What’s Ahead?",
-  "Design, Architecture & Creative Careers",
-  "The Future of Management Careers",
-  "Liberal Arts: Careers Without Limits",
-  "Careers in Commerce & Finance",
-  "Your Journey to Study Abroad",
-  "Careers in Medicine & Health Sciences",
-  "Building a Successful Career in Law",
-  "Startups, Leadership & Entrepreneurship",
-  "How to Fund Your Higher Education",
-  "Engineering: Careers of the Future",
-  "Careers Beyond the Usual",
-  "How to Score Better in Board Exams?",
-] as const;
+export const CAREER_UTTSAV_SEMINARS = CAREER_UTTSAV_2026_PREFERENCE_TITLES;
 
 export type CareerUttsavSeminar = (typeof CAREER_UTTSAV_SEMINARS)[number];
+
+export { HISTORICAL_FUNDING_SEMINAR_TITLE };
 
 /**
  * Previous 20-title catalogue. Kept so historical registrations, events,
@@ -61,11 +50,14 @@ export function isLegacyCareerUttsavSeminarTitle(title: string): boolean {
 
 /**
  * Exact membership in the current 14-title catalogue.
- * An event seminar whose title is not in that list is legacy for
- * current registration and current interest charts.
+ * Funding and other retired titles are not current choices.
  */
 export function isCurrentCareerUttsavSeminar(title: string): boolean {
-  return CURRENT_SEMINAR_TITLES.has(title.trim());
+  const trimmed = title.trim();
+  if (trimmed === HISTORICAL_FUNDING_SEMINAR_TITLE) {
+    return false;
+  }
+  return CURRENT_SEMINAR_TITLES.has(trimmed);
 }
 
 /** Relative weights for mock seminar registration counts. */
@@ -142,7 +134,6 @@ export const CAREER_INTEREST_CATEGORIES = [
       CAREER_UTTSAV_SEMINARS[3],
       CAREER_UTTSAV_SEMINARS[5],
       CAREER_UTTSAV_SEMINARS[9],
-      CAREER_UTTSAV_SEMINARS[10],
     ],
   },
   {
@@ -163,6 +154,7 @@ export const CAREER_INTEREST_CATEGORIES = [
     seminars: [
       CAREER_UTTSAV_SEMINARS[0],
       CAREER_UTTSAV_SEMINARS[6],
+      CAREER_UTTSAV_SEMINARS[10],
       CAREER_UTTSAV_SEMINARS[13],
     ],
   },
@@ -192,6 +184,8 @@ export function seminarMatchKey(title: string): string {
     .replace(/[:;,./!?()]/g, " ")
     .replace(/\barts\b/g, "art")
     .replace(/\b(a|an|the|of|in|or|and|to|for|with|my)\b/g, " ")
+    .replace(/\b(entre|enter)preneurship\b/g, "entrepreneurship")
+    .replace(/\bservices\b/g, "service")
     .replace(/\s+/g, " ")
     .trim();
 }
@@ -203,6 +197,10 @@ export function canonicalizeSeminarTitle(
 ): string {
   const trimmed = title.trim();
   if (!trimmed) return trimmed;
+
+  if (trimmed === HISTORICAL_FUNDING_SEMINAR_TITLE) {
+    return trimmed;
+  }
 
   const exact = catalog.find((entry) => entry === trimmed);
   if (exact) return exact;
@@ -247,4 +245,8 @@ export function aggregateByCareerInterest(
       seminars,
     };
   }).sort((a, b) => b.value - a.value);
+}
+
+export function activeSeminarCatalogueEntries() {
+  return CAREER_UTTSAV_2026_SEMINAR_CATALOGUE;
 }

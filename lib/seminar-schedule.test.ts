@@ -240,14 +240,16 @@ describe("nullable seminar schedule", () => {
     ]);
   });
 
-  it("keeps website and WhatsApp selection working without a timetable", async () => {
+  it("keeps website and WhatsApp selection aligned with the approved timetable", async () => {
     expect(CAREER_UTTSAV_2026_ARTWORK_EVENT_SEMINARS).toHaveLength(14);
     expect(
       CAREER_UTTSAV_2026_ARTWORK_EVENT_SEMINARS.every(
         (seminar) =>
-          seminar.date === null &&
-          seminar.startTime === null &&
-          seminar.panelistSlots === null
+          seminar.date &&
+          seminar.startTime &&
+          seminar.endTime &&
+          typeof seminar.hall === "number" &&
+          typeof seminar.panelistSlots === "number"
       )
     ).toBe(true);
 

@@ -72,7 +72,7 @@ const PRODUCTION_EVT_001_SEMINARS: EventSeminar[] = [
 const CURRENT_EVT_001_SEMINARS: EventSeminar[] = [
   {
     id: "997eo0v5r",
-    title: "Do What You Love, Love What You Do",
+    title: CAREER_UTTSAV_SEMINARS[0],
     date: "2026-12-19",
     startTime: "16:00",
     endTime: "17:00",
@@ -229,13 +229,13 @@ describe("edit event drafts for persisted seminars", () => {
       "sem-001-b",
     ]);
     expect(drafts.map((row) => row.title)).toEqual([
-      "Do What You Love, Love What You Do",
+      CAREER_UTTSAV_SEMINARS[0],
       "How to select a stream – Art – Science – Commerce?",
       "Real Careers with Artificial Intelligence",
     ]);
     expect(catalogueOnly).toHaveLength(1);
     expect(catalogueOnly.map((seminar) => seminar.title)).toEqual([
-      "Do What You Love, Love What You Do",
+      CAREER_UTTSAV_SEMINARS[0],
     ]);
     expect(payload.map((seminar) => seminar.id)).toEqual([
       "997eo0v5r",

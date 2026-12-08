@@ -35,7 +35,10 @@ import {
   buildTestSeminarDayCatalog,
   buildTestSeminarOptions,
 } from "@/lib/server/whatsapp/whatsapp-seminar-test-fixtures";
-import { WHATSAPP_SEMINAR_FINISH_REMINDER_PROMPT } from "@/lib/server/whatsapp/whatsapp-artwork-seminar-catalog";
+import {
+  WHATSAPP_ARTWORK_CATALOGUE_VERSION,
+  WHATSAPP_SEMINAR_FINISH_REMINDER_PROMPT,
+} from "@/lib/server/whatsapp/whatsapp-artwork-seminar-catalog";
 
 const seminarOptions: SeminarOption[] = buildTestSeminarOptions();
 const seminarDayCatalog = buildTestSeminarDayCatalog(seminarOptions);
@@ -58,6 +61,7 @@ const readyConversation: WhatsAppConversationState = {
   college: "National Public School",
   city: "Bangalore",
   selectedSeminarIds: ["sem-2026-01", "sem-stale"],
+  seminarArtworkCatalogueVersion: null,
   completedRegistrationId: null,
 };
 
@@ -301,6 +305,8 @@ describe("Stage 1.1 READY_TO_REGISTER and TTL helpers", () => {
     const validReadyConversation = {
       ...readyConversation,
       selectedSeminarIds: ["sem-2026-01"],
+      seminarArtworkCatalogueVersion: WHATSAPP_ARTWORK_CATALOGUE_VERSION,
+      seminarArtworkCatalogueAcknowledged: true,
     };
     const result = turn(validReadyConversation, { text: "hi" }, {
       previousActivityAt: recentActivityAt,

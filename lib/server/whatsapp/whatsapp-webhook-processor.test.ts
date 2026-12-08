@@ -54,14 +54,21 @@ vi.mock("@/lib/server/whatsapp/whatsapp-registration-completion", () => ({
 }));
 
 const replyToFoodCouponKeyword = vi.hoisted(() => vi.fn());
+const handleInboundOptOutIfNeededMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/server/coupons/retrieve", () => ({
   replyToFoodCouponKeyword: (...args: unknown[]) => replyToFoodCouponKeyword(...args),
+}));
+vi.mock("@/lib/server/whatsapp/campaign-opt-out-handler", () => ({
+  handleInboundOptOutIfNeeded: (...args: unknown[]) =>
+    handleInboundOptOutIfNeededMock(...args),
 }));
 
 vi.mock("@/lib/server/coupons/delivery-webhook", () => ({
   applyCouponDeliveryStatus: vi.fn(async () => false),
 }));
 
+import { REGISTRATION_INTERACTIVE_IDS } from "@/lib/server/whatsapp/registration-interactive-ids";
+import { WHATSAPP_TEMPLATE_REGISTER_NOW_BUTTON_TEXT } from "@/lib/server/whatsapp/whatsapp-template-quick-reply";
 import { processVerifiedWhatsAppWebhook } from "@/lib/server/whatsapp/whatsapp-webhook-processor";
 import { completeWhatsAppRegistrationForConversation } from "@/lib/server/whatsapp/whatsapp-registration-completion";
 import { getRegistrationForApi } from "@/lib/server/registration-service";
@@ -83,6 +90,39 @@ const baseConversation: WhatsAppConversationState = {
 };
 
 function buildTextWebhook(messageId: string, body: string) {
+  return buildWebhookMessage(messageId, {
+    type: "text",
+    text: { body },
+  });
+}
+
+function buildTemplateButtonWebhook(
+  messageId: string,
+  button: { text: string; payload: string }
+) {
+  return buildWebhookMessage(messageId, {
+    type: "button",
+    button,
+  });
+}
+
+function buildInteractiveButtonWebhook(
+  messageId: string,
+  buttonReply: { id: string; title: string }
+) {
+  return buildWebhookMessage(messageId, {
+    type: "interactive",
+    interactive: {
+      type: "button_reply",
+      button_reply: buttonReply,
+    },
+  });
+}
+
+function buildWebhookMessage(
+  messageId: string,
+  message: Record<string, unknown>
+) {
   return JSON.stringify({
     object: "whatsapp_business_account",
     entry: [
@@ -96,8 +136,7 @@ function buildTextWebhook(messageId: string, body: string) {
                   from: "919876543210",
                   id: messageId,
                   timestamp: "1504902988",
-                  type: "text",
-                  text: { body },
+                  ...message,
                 },
               ],
             },
@@ -132,6 +171,7 @@ describe("whatsapp webhook processor", () => {
       day2Date: null,
     });
     replyToFoodCouponKeyword.mockResolvedValue(undefined);
+    handleInboundOptOutIfNeededMock.mockResolvedValue(false);
     vi.mocked(getRegistrationForApi).mockResolvedValue(null);
     processTurnMock.mockResolvedValue({
       conversation: {
@@ -294,6 +334,150 @@ describe("whatsapp webhook processor", () => {
     expect(completeWhatsAppRegistrationForConversation).toHaveBeenCalledWith(
       "919876543210"
     );
+  });
+
+  it("routes manually typed Register Now through the conversation engine", async () => {
+    await processVerifiedWhatsAppWebhook(
+      buildTextWebhook("wamid.register-typed", WHATSAPP_TEMPLATE_REGISTER_NOW_BUTTON_TEXT)
+    );
+    expect(processTurnMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: { text: WHATSAPP_TEMPLATE_REGISTER_NOW_BUTTON_TEXT },
+      })
+    );
+  });
+
+  it("routes template Register Now button text through the conversation engine", async () => {
+    await processVerifiedWhatsAppWebhook(
+      buildTemplateButtonWebhook("wamid.template-register-text", {
+        text: WHATSAPP_TEMPLATE_REGISTER_NOW_BUTTON_TEXT,
+        payload: WHATSAPP_TEMPLATE_REGISTER_NOW_BUTTON_TEXT,
+      })
+    );
+    expect(claimMock).toHaveBeenCalledWith({
+      messageId: "wamid.template-register-text",
+      waId: "919876543210",
+      messageType: "button",
+    });
+    expect(processTurnMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: { text: WHATSAPP_TEMPLATE_REGISTER_NOW_BUTTON_TEXT },
+      })
+    );
+  });
+
+  it("routes a recognised registration button payload through the conversation engine", async () => {
+    await processVerifiedWhatsAppWebhook(
+      buildTemplateButtonWebhook("wamid.template-register-payload", {
+        text: "Tap to continue",
+        payload: "register_now",
+      })
+    );
+    expect(processTurnMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: { text: WHATSAPP_TEMPLATE_REGISTER_NOW_BUTTON_TEXT },
+      })
+    );
+  });
+
+  it("preserves interactive Let's Go button replies", async () => {
+    await processVerifiedWhatsAppWebhook(
+      buildInteractiveButtonWebhook("wamid.interactive-start", {
+        id: REGISTRATION_INTERACTIVE_IDS.START,
+        title: "Let's Go →",
+      })
+    );
+    expect(processTurnMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: {
+          interactiveId: REGISTRATION_INTERACTIVE_IDS.START,
+        },
+      })
+    );
+  });
+
+  it("ignores unknown template button payloads without conversation processing", async () => {
+    await processVerifiedWhatsAppWebhook(
+      buildTemplateButtonWebhook("wamid.unknown-template", {
+        text: "View brochure",
+        payload: "brochure_view",
+      })
+    );
+    expect(processTurnMock).not.toHaveBeenCalled();
+    expect(markProcessedMock).toHaveBeenCalledWith("wamid.unknown-template");
+  });
+
+  it("deduplicates repeated template button deliveries", async () => {
+    claimMock.mockResolvedValueOnce("new").mockResolvedValueOnce("duplicate");
+    const rawBody = buildTemplateButtonWebhook("wamid.dup-button", {
+      text: WHATSAPP_TEMPLATE_REGISTER_NOW_BUTTON_TEXT,
+      payload: WHATSAPP_TEMPLATE_REGISTER_NOW_BUTTON_TEXT,
+    });
+    await processVerifiedWhatsAppWebhook(rawBody);
+    await processVerifiedWhatsAppWebhook(rawBody);
+    expect(processTurnMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("routes template quick replies for incomplete registrations", async () => {
+    loadConversationMock.mockResolvedValue({
+      conversation: baseConversation,
+      previousActivityAt: null,
+      lastInboundAt: null,
+    });
+    await processVerifiedWhatsAppWebhook(
+      buildTemplateButtonWebhook("wamid.incomplete", {
+        text: WHATSAPP_TEMPLATE_REGISTER_NOW_BUTTON_TEXT,
+        payload: WHATSAPP_TEMPLATE_REGISTER_NOW_BUTTON_TEXT,
+      })
+    );
+    expect(processTurnMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversation: baseConversation,
+        message: { text: WHATSAPP_TEMPLATE_REGISTER_NOW_BUTTON_TEXT },
+      })
+    );
+  });
+
+  it("routes template quick replies for completed registrations through the turn engine", async () => {
+    const completedConversation: WhatsAppConversationState = {
+      ...baseConversation,
+      status: "COMPLETED",
+      currentStep: "COMPLETED",
+      completedRegistrationId: "reg-done",
+    };
+    loadConversationMock.mockResolvedValue({
+      conversation: completedConversation,
+      previousActivityAt: null,
+      lastInboundAt: null,
+    });
+    await processVerifiedWhatsAppWebhook(
+      buildTemplateButtonWebhook("wamid.completed", {
+        text: WHATSAPP_TEMPLATE_REGISTER_NOW_BUTTON_TEXT,
+        payload: WHATSAPP_TEMPLATE_REGISTER_NOW_BUTTON_TEXT,
+      })
+    );
+    expect(processTurnMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        conversation: completedConversation,
+        message: { text: WHATSAPP_TEMPLATE_REGISTER_NOW_BUTTON_TEXT },
+      })
+    );
+  });
+
+  it("records opt-out template quick replies without conversation processing", async () => {
+    handleInboundOptOutIfNeededMock.mockResolvedValueOnce(true);
+    await processVerifiedWhatsAppWebhook(
+      buildTemplateButtonWebhook("wamid.optout", {
+        text: "STOP",
+        payload: "STOP",
+      })
+    );
+    expect(handleInboundOptOutIfNeededMock).toHaveBeenCalledWith({
+      waId: "919876543210",
+      text: "STOP",
+    });
+    expect(processTurnMock).not.toHaveBeenCalled();
+    expect(markProcessedMock).toHaveBeenCalledWith("wamid.optout");
   });
 
   it("does not log full phone numbers or message bodies", async () => {

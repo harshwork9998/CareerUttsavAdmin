@@ -26,8 +26,9 @@ export type WhatsAppFaqKnowledge = {
     date: string;
     day: string;
     title: string;
-    sessionTime: null;
+    sessionTime: string | null;
     speaker: null;
+    notes?: string;
   }>;
   report: {
     included: string[];

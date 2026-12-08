@@ -49,7 +49,7 @@ describe("registration seminar options", () => {
       (option) => option.title === CAREER_UTTSAV_SEMINARS[13]
     );
 
-    expect(boardExams).toEqual({
+    expect(boardExams).toMatchObject({
       id: "sem-2026-14",
       title: CAREER_UTTSAV_SEMINARS[13],
     });

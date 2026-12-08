@@ -90,6 +90,7 @@ import {
   buildTestSeminarOptions,
 } from "@/lib/server/whatsapp/whatsapp-seminar-test-fixtures";
 import { buildWhatsAppSeminarDayCatalog } from "@/lib/server/whatsapp/whatsapp-seminar-day-catalog";
+import { WHATSAPP_ARTWORK_CATALOGUE_VERSION } from "@/lib/server/whatsapp/whatsapp-artwork-seminar-catalog";
 
 const getEventForApiMock = vi.mocked(getEventForApi);
 
@@ -115,6 +116,8 @@ const readyConversation: WhatsAppConversationState = {
   college: "National Public School",
   city: "Bangalore",
   selectedSeminarIds: ["sem-2026-01"],
+  seminarArtworkCatalogueVersion: WHATSAPP_ARTWORK_CATALOGUE_VERSION,
+  seminarArtworkCatalogueAcknowledged: true,
   completedRegistrationId: null,
 };
 
@@ -633,6 +636,22 @@ describe("whatsapp registration completion artwork seminar guard", () => {
 
     expect(result.status).toBe("SEMINAR_RECOVERY");
     expect(createStudentRegistrationMock).not.toHaveBeenCalled();
+  });
+
+  it("recovers when seminar selections predate the current artwork catalogue", async () => {
+    loadConversationMock.mockResolvedValue({
+      ...readyConversation,
+      seminarArtworkCatalogueVersion: null,
+      selectedSeminarIds: ["sem-2026-11"],
+    });
+
+    const result = await completeWhatsAppRegistrationForConversation("919876543210");
+
+    expect(result.status).toBe("SEMINAR_RECOVERY");
+    expect(createStudentRegistrationMock).not.toHaveBeenCalled();
+    expect(
+      result.actions?.some((action) => action.type === "MEDIA")
+    ).toBe(true);
   });
 });
 

@@ -45,7 +45,11 @@ import {
   getWhatsAppEventArtworkSeminarOptions,
   getWhatsAppSeminarOptions,
 } from "@/lib/server/whatsapp/whatsapp-seminar-context";
-import { resolveArtworkSeminarSelection, selectedArtworkSeminarIdsStillValid } from "@/lib/server/whatsapp/whatsapp-artwork-seminar-catalog";
+import {
+  canApplyArtworkNumericSelection,
+  resolveArtworkSeminarSelection,
+  selectedArtworkSeminarIdsStillValid,
+} from "@/lib/server/whatsapp/whatsapp-artwork-seminar-catalog";
 import type { Registration } from "@/types";
 
 export type WhatsAppRegistrationCompletionStatus =
@@ -460,6 +464,18 @@ export async function completeWhatsAppRegistrationForConversation(
   } catch (error) {
     safeLogCompletion({ waId, status: "SEMINAR_RECOVERY" });
     const recovery = buildInvalidSeminarRecoveryResult(record);
+    return {
+      status: "SEMINAR_RECOVERY",
+      conversation: recovery.conversation,
+      actions: recovery.actions,
+    };
+  }
+  if (
+    !canApplyArtworkNumericSelection(record) &&
+    record.selectedSeminarIds.length > 0
+  ) {
+    const recovery = buildInvalidSeminarRecoveryResult(record);
+    safeLogCompletion({ waId, status: "SEMINAR_RECOVERY" });
     return {
       status: "SEMINAR_RECOVERY",
       conversation: recovery.conversation,

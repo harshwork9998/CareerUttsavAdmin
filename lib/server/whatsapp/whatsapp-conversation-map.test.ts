@@ -4,7 +4,10 @@ import type { WhatsAppRegistrationConversation } from "@/lib/generated/prisma/cl
 import {
   mapPrismaConversationToState,
   mapStateToPrismaConversationData,
+  parseSelectedSeminarPayload,
+  serializeSelectedSeminarPayload,
 } from "@/lib/server/whatsapp/whatsapp-conversation-map";
+import { WHATSAPP_ARTWORK_CATALOGUE_VERSION } from "@/lib/server/whatsapp/whatsapp-artwork-seminar-catalog";
 import type { WhatsAppConversationState } from "@/lib/server/whatsapp/registration-conversation";
 import { processRegistrationConversationTurn } from "@/lib/server/whatsapp/registration-conversation";
 import {
@@ -29,6 +32,23 @@ const finishWaitingState: WhatsAppConversationState = {
 };
 
 describe("whatsapp conversation step persistence", () => {
+  it("round-trips artwork catalogue version in selectedSeminarIds JSON", () => {
+    const payload = serializeSelectedSeminarPayload({
+      selectedSeminarIds: ["sem-2026-11"],
+      seminarArtworkCatalogueVersion: WHATSAPP_ARTWORK_CATALOGUE_VERSION,
+      seminarArtworkCatalogueAcknowledged: true,
+    });
+    expect(payload).toEqual({
+      seminarIds: ["sem-2026-11"],
+      artworkCatalogueVersion: WHATSAPP_ARTWORK_CATALOGUE_VERSION,
+      artworkCatalogueAcknowledged: true,
+    });
+    expect(parseSelectedSeminarPayload(payload)).toEqual({
+      selectedSeminarIds: ["sem-2026-11"],
+      seminarArtworkCatalogueVersion: WHATSAPP_ARTWORK_CATALOGUE_VERSION,
+      seminarArtworkCatalogueAcknowledged: true,
+    });
+  });
   it("persists AWAITING_SEMINAR_FINISH directly without converting to AWAITING_SEMINARS", () => {
     const expiresAt = new Date("2026-09-16T12:00:00.000Z");
     const prismaData = mapStateToPrismaConversationData(

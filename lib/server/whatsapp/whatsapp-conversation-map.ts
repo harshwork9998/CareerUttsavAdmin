@@ -7,14 +7,69 @@ import type {
   WhatsAppConversationStatus as PrismaWhatsAppConversationStatus,
   WhatsAppConversationStep as PrismaWhatsAppConversationStep,
   Gender,
+  Prisma,
 } from "@/lib/generated/prisma/client";
 import type { WhatsAppRegistrationConversation } from "@/lib/generated/prisma/client";
 
-function parseSelectedSeminarIds(value: unknown): string[] {
-  if (!Array.isArray(value)) {
-    return [];
+export function parseSelectedSeminarPayload(value: unknown): {
+  selectedSeminarIds: string[];
+  seminarArtworkCatalogueVersion: number | null;
+  seminarArtworkCatalogueAcknowledged: boolean;
+} {
+  if (Array.isArray(value)) {
+    return {
+      selectedSeminarIds: value.filter(
+        (item): item is string => typeof item === "string"
+      ),
+      seminarArtworkCatalogueVersion: null,
+      seminarArtworkCatalogueAcknowledged: false,
+    };
   }
-  return value.filter((item): item is string => typeof item === "string");
+
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const selectedSeminarIds = Array.isArray(record.seminarIds)
+      ? record.seminarIds.filter(
+          (item): item is string => typeof item === "string"
+        )
+      : [];
+    const seminarArtworkCatalogueVersion =
+      typeof record.artworkCatalogueVersion === "number"
+        ? record.artworkCatalogueVersion
+        : null;
+    const seminarArtworkCatalogueAcknowledged =
+      record.artworkCatalogueAcknowledged === true;
+    return {
+      selectedSeminarIds,
+      seminarArtworkCatalogueVersion,
+      seminarArtworkCatalogueAcknowledged,
+    };
+  }
+
+  return {
+    selectedSeminarIds: [],
+    seminarArtworkCatalogueVersion: null,
+    seminarArtworkCatalogueAcknowledged: false,
+  };
+}
+
+export function serializeSelectedSeminarPayload(state: {
+  selectedSeminarIds: string[];
+  seminarArtworkCatalogueVersion?: number | null;
+  seminarArtworkCatalogueAcknowledged?: boolean | null;
+}): Prisma.InputJsonValue {
+  if (
+    state.seminarArtworkCatalogueVersion != null ||
+    state.seminarArtworkCatalogueAcknowledged === true
+  ) {
+    return {
+      seminarIds: state.selectedSeminarIds,
+      artworkCatalogueVersion: state.seminarArtworkCatalogueVersion ?? null,
+      artworkCatalogueAcknowledged:
+        state.seminarArtworkCatalogueAcknowledged === true,
+    };
+  }
+  return state.selectedSeminarIds;
 }
 
 export function mapPrismaConversationToState(
@@ -35,7 +90,7 @@ export function mapPrismaConversationToState(
     interestedStream: record.interestedStream,
     college: record.college,
     city: record.city,
-    selectedSeminarIds: parseSelectedSeminarIds(record.selectedSeminarIds),
+    ...parseSelectedSeminarPayload(record.selectedSeminarIds),
     completedRegistrationId: record.completedRegistrationId,
     registrationAttemptId: record.registrationAttemptId ?? null,
     attributionTrackingCode: record.attributionTrackingCode ?? null,
@@ -60,7 +115,7 @@ export function mapStateToPrismaConversationData(
     interestedStream: state.interestedStream,
     college: state.college,
     city: state.city,
-    selectedSeminarIds: state.selectedSeminarIds,
+    selectedSeminarIds: serializeSelectedSeminarPayload(state),
     completedRegistrationId: state.completedRegistrationId ?? null,
     registrationAttemptId: state.registrationAttemptId ?? null,
     attributionTrackingCode: state.attributionTrackingCode ?? null,

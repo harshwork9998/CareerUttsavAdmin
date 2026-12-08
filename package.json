@@ -6,7 +6,7 @@
     "dev": "next dev --turbopack -p 3002",
     "build": "next build",
     "start": "next start -p 3002",
-    "lint": "next lint",
+    "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
     "test:watch": "vitest"
   },
@@ -66,9 +66,9 @@
     "zustand": "^5.0.14"
   },
   "devDependencies": {
-    "jsqr": "^1.4.0",
     "@types/pg": "^8.23.1",
     "@types/qrcode": "^1.5.6",
+    "jsqr": "^1.4.0",
     "prisma": "^7.9.1",
     "tsx": "^4.23.12",
     "vitest": "^3.2.4"

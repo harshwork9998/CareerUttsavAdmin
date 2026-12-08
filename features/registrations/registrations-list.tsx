@@ -324,9 +324,13 @@ export function RegistrationsList() {
     const eventTitles = currentEvents.flatMap((event) =>
       (event.seminars ?? []).map((seminar) => seminar.title)
     );
+    const eventSeminarIds = currentEvents.flatMap((event) =>
+      (event.seminars ?? []).map((seminar) => seminar.id)
+    );
     return buildRegistrationSeminarFilterOptions({
       registrationTitles,
       eventTitles,
+      eventSeminarIds,
     });
   }, [studentRegistrations, currentEvents]);
 

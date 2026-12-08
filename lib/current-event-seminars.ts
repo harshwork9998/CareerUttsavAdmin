@@ -4,6 +4,9 @@ import {
   isCurrentCareerUttsavSeminar,
 } from "@/features/dashboard/seminars";
 import { isStudentRegistration } from "@/lib/registration-kinds";
+import {
+  resolveSeminarReportingCategories,
+} from "@/lib/registration-seminar-reporting";
 import type { Registration } from "@/types";
 
 export function selectCurrentEventSeminars<T extends { title: string }>(
@@ -41,9 +44,15 @@ export function buildCurrentCatalogueSeminarRows(
   const allowed = new Set(catalog);
   const byName = new Map<string, number>();
   for (const item of items) {
-    const name = canonicalizeSeminarTitle(item.name, catalog);
-    if (!allowed.has(name)) continue;
-    byName.set(name, (byName.get(name) ?? 0) + Number(item.value));
+    const categories = resolveSeminarReportingCategories(item.name);
+    const bucketNames =
+      categories.length > 0
+        ? categories
+        : [canonicalizeSeminarTitle(item.name, catalog)];
+    for (const name of bucketNames) {
+      if (!allowed.has(name)) continue;
+      byName.set(name, (byName.get(name) ?? 0) + Number(item.value));
+    }
   }
 
   return catalog
@@ -67,10 +76,19 @@ export function buildCurrentSeminarInterestItems(
 
   for (const registration of registrations) {
     if (!isStudentRegistration(registration)) continue;
+    const matchedCategories = new Set<string>();
     for (const interest of registration.seminarInterests ?? []) {
       const trimmed = interest.trim();
-      if (!trimmed || !counts.has(trimmed)) continue;
-      counts.set(trimmed, (counts.get(trimmed) ?? 0) + 1);
+      if (!trimmed) continue;
+      const categories = resolveSeminarReportingCategories(trimmed);
+      const buckets = categories.length > 0 ? categories : [trimmed];
+      for (const category of buckets) {
+        if (!counts.has(category)) continue;
+        matchedCategories.add(category);
+      }
+    }
+    for (const category of matchedCategories) {
+      counts.set(category, (counts.get(category) ?? 0) + 1);
     }
   }
 

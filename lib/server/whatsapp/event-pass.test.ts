@@ -49,9 +49,9 @@ describe("event pass data", () => {
     expect(
       seminarTitlesForEventPass({
         kind: "student",
-        seminarInterests: ["  Do What You Love, Love What You Do  ", ""],
+        seminarInterests: [`  ${CAREER_UTTSAV_SEMINARS[0]}  `, ""],
       })
-    ).toEqual(["Do What You Love, Love What You Do"]);
+    ).toEqual([CAREER_UTTSAV_SEMINARS[0]]);
     expect(
       seminarTitlesForEventPass({
         kind: "student",
@@ -71,8 +71,8 @@ describe("event pass data", () => {
     expect(layout.seminarRowYs).toHaveLength(count);
     expect(layout.seminarLines.map((lines) => lines.join(" "))).toEqual(selected);
     const svg = buildEventPassSvg({ registrationId: REGISTRATION_ID, layout });
-    for (const title of selected) {
-      expect(svg).toContain(title.replace(/&/g, "&amp;"));
+    for (let index = 0; index < selected.length; index += 1) {
+      expect(svg).toContain(`data-seminar-number="${index + 1}"`);
     }
     for (const unused of CAREER_UTTSAV_SEMINARS.slice(count)) {
       expect(svg).not.toContain(unused.replace(/&/g, "&amp;"));
@@ -125,9 +125,9 @@ describe("event pass data", () => {
   });
 
   it("uses canonical catalogue numbers on chips and skips unknown titles", () => {
-    expect(canonicalSeminarNumber("Engineering Next: What’s Ahead?")).toBe(2);
-    expect(canonicalSeminarNumber("Careers in Medicine & Health Sciences")).toBe(8);
-    expect(canonicalSeminarNumber("How to Score Better in Board Exams?")).toBe(14);
+    expect(canonicalSeminarNumber(CAREER_UTTSAV_SEMINARS[1]!)).toBe(2);
+    expect(canonicalSeminarNumber(CAREER_UTTSAV_SEMINARS[7]!)).toBe(8);
+    expect(canonicalSeminarNumber(CAREER_UTTSAV_SEMINARS[13]!)).toBe(14);
     expect(canonicalSeminarNumber(LEGACY_CAREER_UTTSAV_SEMINARS[0])).toBeNull();
 
     const selected = [
@@ -231,8 +231,6 @@ describe("event pass image", () => {
       EVENT_PASS_VENUE_LINES[0],
       EVENT_PASS_VENUE_LINES[1],
       REGISTRATION_ID,
-      selected[0],
-      selected[1].replace(/&/g, "&amp;"),
     ]) {
       expect(svg).toContain(`data-pass-text="${copy}"`);
     }

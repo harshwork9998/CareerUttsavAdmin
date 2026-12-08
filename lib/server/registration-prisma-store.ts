@@ -11,6 +11,7 @@ import {
   normalizeRegistrationPhone,
   resolveStudentRegistrationDuplicateResolution,
 } from "@/lib/registration-duplicates";
+import { seminarTitlesMatch } from "@/features/dashboard/seminars";
 import { normalizeSeminarInterests } from "@/lib/registration-validation";
 import type { CreateRegistrationInput } from "@/lib/registration-validation";
 import {
@@ -70,10 +71,24 @@ async function allocateRegistrationNumber(
   return formatRegistrationNumber(prefix, sequence);
 }
 
+function resolveSeminarIdForInterestTitle(
+  title: string,
+  seminars: Array<{ id: string; title: string }>
+): string | null {
+  const trimmed = title.trim();
+  if (!trimmed) return null;
+  const exact = seminars.find((seminar) => seminar.title === trimmed);
+  if (exact) return exact.id;
+  const fuzzy = seminars.find((seminar) =>
+    seminarTitlesMatch(seminar.title, trimmed)
+  );
+  return fuzzy?.id ?? null;
+}
+
 function buildSeminarRows(
   registrationId: string,
   seminarInterests: string[] | undefined,
-  seminarTitleToId: Map<string, string>
+  seminars: Array<{ id: string; title: string }>
 ): Prisma.RegistrationSeminarCreateManyInput[] {
   if (!seminarInterests || seminarInterests.length === 0) {
     return [];
@@ -93,7 +108,7 @@ function buildSeminarRows(
     return {
       id: `rsem-${registrationId}-${index + 1}`,
       registrationId,
-      seminarId: seminarTitleToId.get(originalTitle) ?? null,
+      seminarId: resolveSeminarIdForInterestTitle(originalTitle, seminars),
       seminarTitle: originalTitle,
     };
   });
@@ -472,9 +487,6 @@ export async function createPrismaRegistration(
     where: { eventId: event.id },
     select: { id: true, title: true },
   });
-  const seminarTitleToId = new Map(
-    seminars.map((seminar) => [seminar.title, seminar.id])
-  );
 
   if (input.kind !== "student") {
     const phone =
@@ -500,7 +512,7 @@ export async function createPrismaRegistration(
     const registrationNumber = await allocateRegistrationNumber(tx, prefix);
     const seminarRows =
       input.kind === "student"
-        ? buildSeminarRows(id, input.seminarInterests, seminarTitleToId)
+        ? buildSeminarRows(id, input.seminarInterests, seminars)
         : [];
 
     const source = input.kind === "student" ? (options?.source ?? "UNKNOWN") : "UNKNOWN";
@@ -648,13 +660,10 @@ export async function patchPrismaRegistration(
         where: { eventId: existing.eventId },
         select: { id: true, title: true },
       });
-      const seminarTitleToId = new Map(
-        seminars.map((seminar) => [seminar.title, seminar.id])
-      );
       const seminarRows = buildSeminarRows(
         id,
         studentPatch.seminarInterests,
-        seminarTitleToId
+        seminars
       );
 
       const updated = await prisma.$transaction(async (tx) => {

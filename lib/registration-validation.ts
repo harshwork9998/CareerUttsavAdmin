@@ -1,4 +1,8 @@
-import { canonicalizeSeminarTitle } from "@/features/dashboard/seminars";
+import {
+  canonicalizeSeminarTitle,
+  seminarTitlesMatch,
+} from "@/features/dashboard/seminars";
+import { getCareerUttsav2026SeminarById } from "@/lib/career-uttsav-2026-seminar-catalogue";
 import {
   INDIAN_MOBILE_ERROR,
   normalizeIndianMobileInput,
@@ -68,6 +72,8 @@ export type CreateStudentRegistrationInput = {
   gender: (typeof REGISTRATION_GENDER_OPTIONS)[number];
   city: string;
   seminarInterests?: string[];
+  /** Optional stable ids from the public website; must agree with seminarInterests when both are sent. */
+  seminarIds?: string[];
   /** Public website may send an internal tracking code only; never leadSource/subSource text. */
   trackingCode?: string;
 };
@@ -140,9 +146,59 @@ function resolveEvent(
   return { ok: true, event };
 }
 
+function validateSeminarIdsAgainstInterests(input: {
+  seminarIds?: string[];
+  seminarInterests: string[];
+  eventSeminars: Array<{ id: string; title: string }>;
+}): { ok: true } | { ok: false; error: string } {
+  const ids = (input.seminarIds ?? [])
+    .map((id) => id.trim())
+    .filter(Boolean);
+  if (ids.length === 0) {
+    return { ok: true };
+  }
+  if (input.seminarInterests.length === 0) {
+    return {
+      ok: false,
+      error: "Seminar interests are required when seminar ids are supplied",
+    };
+  }
+  if (ids.length !== input.seminarInterests.length) {
+    return {
+      ok: false,
+      error: "Seminar ids must match the number of seminar interests",
+    };
+  }
+
+  for (let index = 0; index < ids.length; index += 1) {
+    const seminarId = ids[index]!;
+    const interestTitle = input.seminarInterests[index]!.trim();
+    const catalogueEntry = getCareerUttsav2026SeminarById(seminarId);
+    const eventSeminar = input.eventSeminars.find(
+      (seminar) => seminar.id === seminarId
+    );
+    if (!eventSeminar) {
+      return { ok: false, error: `Unknown seminar id: ${seminarId}` };
+    }
+    const expectedTitle =
+      catalogueEntry?.preferenceTitle ?? eventSeminar.title.trim();
+    if (
+      !seminarTitlesMatch(interestTitle, expectedTitle) &&
+      !seminarTitlesMatch(interestTitle, eventSeminar.title)
+    ) {
+      return {
+        ok: false,
+        error: `Seminar id ${seminarId} does not match the selected seminar title`,
+      };
+    }
+  }
+
+  return { ok: true };
+}
+
 function validateStudentCreate(
   body: Partial<CreateStudentRegistrationInput>,
-  _event: Event
+  event: Event
 ):
   | { ok: true; data: CreateStudentRegistrationInput }
   | { ok: false; error: string } {
@@ -230,6 +286,17 @@ function validateStudentCreate(
 
   // Accept any number of seminar picks; public UI may still show "up to 3" copy.
   const seminarInterests = normalizeSeminarInterests(body.seminarInterests);
+  const seminarIds = Array.isArray(body.seminarIds)
+    ? body.seminarIds.map((id) => String(id).trim()).filter(Boolean)
+    : undefined;
+  const seminarIdCheck = validateSeminarIdsAgainstInterests({
+    seminarIds,
+    seminarInterests,
+    eventSeminars: event.seminars ?? [],
+  });
+  if (!seminarIdCheck.ok) {
+    return seminarIdCheck;
+  }
 
   return {
     ok: true,

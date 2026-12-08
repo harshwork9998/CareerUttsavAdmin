@@ -18,6 +18,9 @@ import {
   type WhatsAppConversationState,
 } from "@/lib/server/whatsapp/registration-conversation";
 import {
+  WHATSAPP_ARTWORK_CATALOGUE_UPDATED_MESSAGE,
+  WHATSAPP_ARTWORK_SLOT_11_DEFENCE_NOTICE,
+  WHATSAPP_ARTWORK_CATALOGUE_VERSION,
   WHATSAPP_SEMINAR_FINISH_REMINDER_PROMPT,
   WHATSAPP_SEMINAR_FINISH_SAVED_ONE,
   WHATSAPP_SEMINAR_FINISH_SAVED_THREE,
@@ -186,11 +189,11 @@ describe("WhatsApp artwork seminar flow", () => {
       new Date("2026-09-16T12:00:00.000Z")
     );
     expect(prismaData.currentStep).toBe("AWAITING_SEMINAR_FINISH");
-    expect(prismaData.selectedSeminarIds).toEqual([
-      "sem-2026-02",
-      "sem-2026-08",
-      "sem-2026-14",
-    ]);
+    expect(prismaData.selectedSeminarIds).toEqual({
+      seminarIds: ["sem-2026-02", "sem-2026-08", "sem-2026-14"],
+      artworkCatalogueVersion: WHATSAPP_ARTWORK_CATALOGUE_VERSION,
+      artworkCatalogueAcknowledged: true,
+    });
   });
 
   it("resumes a conversation stuck at AWAITING_SEMINARS when a fresh message sends 1,5,6", () => {
@@ -199,6 +202,8 @@ describe("WhatsApp artwork seminar flow", () => {
       ...awaitingSeminars,
       currentStep: "AWAITING_SEMINARS",
       selectedSeminarIds: [],
+      seminarArtworkCatalogueVersion: WHATSAPP_ARTWORK_CATALOGUE_VERSION,
+      seminarArtworkCatalogueAcknowledged: true,
     };
     const result = processRegistrationConversationTurn({
       conversation: stuck,
@@ -218,6 +223,53 @@ describe("WhatsApp artwork seminar flow", () => {
       result.actions,
       WHATSAPP_SEMINAR_FINISH_SAVED_THREE
     );
+  });
+
+  it("accepts numeric selections only after the user acknowledges the refreshed artwork", () => {
+    const stale: WhatsAppConversationState = {
+      ...awaitingSeminars,
+      seminarArtworkCatalogueVersion: WHATSAPP_ARTWORK_CATALOGUE_VERSION,
+      seminarArtworkCatalogueAcknowledged: false,
+    };
+    const acknowledged = turn(stale, { text: "ok" });
+    expect(acknowledged.conversation.seminarArtworkCatalogueAcknowledged).toBe(
+      true
+    );
+    const selected = turn(acknowledged.conversation, { text: "2,8" });
+    expect(selected.conversation.currentStep).toBe("AWAITING_SEMINAR_FINISH");
+    expect(selected.conversation.selectedSeminarIds).toEqual([
+      "sem-2026-02",
+      "sem-2026-08",
+    ]);
+  });
+
+  it("does not apply numeric selections from the old artwork catalogue without refresh", () => {
+    const stale: WhatsAppConversationState = {
+      ...awaitingSeminars,
+      seminarArtworkCatalogueVersion: null,
+    };
+    const result = turn(stale, { text: "11" });
+    expect(result.conversation.currentStep).toBe("AWAITING_SEMINARS");
+    expect(result.conversation.selectedSeminarIds).toEqual([]);
+    expect(result.conversation.seminarArtworkCatalogueVersion).toBe(
+      WHATSAPP_ARTWORK_CATALOGUE_VERSION
+    );
+    expect(result.conversation.seminarArtworkCatalogueAcknowledged).toBe(false);
+    expect(
+      result.actions.some(
+        (action) =>
+          action.type === "TEXT" &&
+          action.body === WHATSAPP_ARTWORK_CATALOGUE_UPDATED_MESSAGE
+      )
+    ).toBe(true);
+    expect(
+      result.actions.some(
+        (action) =>
+          action.type === "TEXT" &&
+          action.body === WHATSAPP_ARTWORK_SLOT_11_DEFENCE_NOTICE
+      )
+    ).toBe(true);
+    expect(result.actions.some((action) => action.type === "MEDIA")).toBe(true);
   });
 
   it("stale recovery clears selections and sends image", () => {

@@ -6,7 +6,8 @@ import { Loader2, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 
 import { registrationsService } from "@/services/api";
-import { isCurrentCareerUttsavSeminar } from "@/features/dashboard/seminars";
+import { CAREER_UTTSAV_SEMINARS } from "@/features/dashboard/seminars";
+import { CAREER_UTTSAV_2026_EVENT_ID } from "@/lib/career-uttsav-2026-seminar-catalogue";
 import { CURRENT_EVENT_ID, getCurrentEvent } from "@/lib/current-events";
 import { cn } from "@/lib/utils";
 import {
@@ -82,9 +83,18 @@ export function AddStudentDialog({
   const currentEvent = useMemo(() => getCurrentEvent(events), [events]);
 
   const seminarOptions = useMemo(() => {
-    return (currentEvent?.seminars ?? [])
-      .map((seminar) => seminar.title?.trim() ?? "")
-      .filter((title) => title && isCurrentCareerUttsavSeminar(title));
+    if (currentEvent?.id !== CAREER_UTTSAV_2026_EVENT_ID) {
+      return (currentEvent?.seminars ?? [])
+        .map((seminar) => seminar.title?.trim() ?? "")
+        .filter(Boolean);
+    }
+    const eventIds = new Set(
+      (currentEvent?.seminars ?? []).map((seminar) => seminar.id)
+    );
+    const fromEvent = CAREER_UTTSAV_SEMINARS.filter((_, index) =>
+      eventIds.has(`sem-2026-${String(index + 1).padStart(2, "0")}`)
+    );
+    return fromEvent.length > 0 ? fromEvent : [...CAREER_UTTSAV_SEMINARS];
   }, [currentEvent]);
 
   useEffect(() => {
