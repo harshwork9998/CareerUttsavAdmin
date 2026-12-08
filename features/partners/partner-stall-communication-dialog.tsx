@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -15,6 +15,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { BRAND, INK, LINE, PAPER } from "@/features/dashboard/dashboard-ui";
+import {
+  createInitialStallComposerState,
+  emailHtmlHasStallLayout,
+  extractPlainTextFromEmailDocument,
+  validateStallEmailSubmitHtml,
+} from "@/lib/partner-stall-email-composer";
 
 type DraftResponse = {
   subject: string;
@@ -45,21 +51,55 @@ export function PartnerStallCommunicationDialog({
   onSent?: () => void;
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
-  const [loading, setLoading] = useState(false);
+  const loadGenerationRef = useRef(0);
   const [sending, setSending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const [subject, setSubject] = useState("");
   const [recipients, setRecipients] = useState("");
+  const [draftHtml, setDraftHtml] = useState("");
+  const [draftText, setDraftText] = useState("");
   const [allocationFingerprint, setAllocationFingerprint] = useState("");
   const [partnerUpdatedAt, setPartnerUpdatedAt] = useState("");
   const [sendIdempotencyKey, setSendIdempotencyKey] = useState("");
+  const [loadGeneration, setLoadGeneration] = useState(0);
+  const [editorReady, setEditorReady] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const resetComposer = useCallback(() => {
+    const fresh = createInitialStallComposerState();
+    setSubject(fresh.subject);
+    setRecipients(fresh.recipients);
+    setDraftHtml(fresh.draftHtml);
+    setDraftText(fresh.draftText);
+    setAllocationFingerprint(fresh.allocationFingerprint);
+    setPartnerUpdatedAt(fresh.partnerUpdatedAt);
+    setSendIdempotencyKey(fresh.sendIdempotencyKey);
+    setLoadGeneration(0);
+    loadGenerationRef.current = 0;
+    setEditorReady(fresh.editorReady);
+    setLoading(fresh.loading);
+    setError(fresh.error);
+  }, []);
+
+  useEffect(() => {
+    if (open) return;
+    resetComposer();
+  }, [open, resetComposer]);
 
   useEffect(() => {
     if (!open) return;
+
     let cancelled = false;
+    const generation = loadGenerationRef.current + 1;
+    loadGenerationRef.current = generation;
+    setLoadGeneration(generation);
     setLoading(true);
+    setEditorReady(false);
     setError(null);
+    setDraftHtml("");
+    setDraftText("");
     setSendIdempotencyKey(crypto.randomUUID());
+
     void fetch(`/api/partners/${partnerId}/stall-communication`, { cache: "no-store" })
       .then(async (response) => {
         const body = (await response.json().catch(() => null)) as DraftResponse | null;
@@ -69,37 +109,81 @@ export function PartnerStallCommunicationDialog({
         return body as DraftResponse;
       })
       .then((body) => {
-        if (cancelled) return;
+        if (cancelled || loadGenerationRef.current !== generation) return;
         setSubject(body.subject);
         setRecipients(body.defaultRecipients.join(", "));
         setAllocationFingerprint(body.allocationFingerprint);
         setPartnerUpdatedAt(body.partnerUpdatedAt);
-        const iframe = iframeRef.current;
-        if (iframe) {
-          iframe.srcdoc = body.html;
-        }
+        setDraftText(body.text);
+        setDraftHtml(body.html);
       })
       .catch((loadError: unknown) => {
-        if (cancelled) return;
+        if (cancelled || loadGenerationRef.current !== generation) return;
         setError(
           loadError instanceof Error ? loadError.message : "Could not load draft."
         );
+        setEditorReady(false);
+        setDraftHtml("");
       })
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled && loadGenerationRef.current === generation) {
+          setLoading(false);
+        }
       });
+
     return () => {
       cancelled = true;
     };
   }, [open, partnerId]);
 
+  const initializeEditorDocument = useCallback(
+    (generationAtLoad: number) => {
+      if (generationAtLoad !== loadGenerationRef.current) return;
+      const iframe = iframeRef.current;
+      const doc = iframe?.contentDocument;
+      if (!doc?.body) return;
+
+      const html = doc.documentElement?.outerHTML ?? "";
+      if (!emailHtmlHasStallLayout(html)) {
+        setEditorReady(false);
+        setError("The email preview did not load correctly. Close and open the composer again.");
+        return;
+      }
+
+      doc.body.contentEditable = "true";
+      setEditorReady(true);
+      setError(null);
+    },
+    []
+  );
+
+  const handleIframeLoad = useCallback(() => {
+    initializeEditorDocument(loadGenerationRef.current);
+  }, [initializeEditorDocument]);
+
+  useEffect(() => {
+    setEditorReady(false);
+  }, [draftHtml, loadGeneration]);
+
+  const controlsDisabled = loading || sending || !editorReady || Boolean(error);
+
   const send = async () => {
-    const iframe = iframeRef.current;
-    const html = iframe?.contentDocument?.documentElement?.outerHTML ?? "";
-    if (!html.trim()) {
-      toast.error("Email content is missing.");
+    if (!editorReady) {
+      toast.error("Email preview is still loading.");
       return;
     }
+    const iframe = iframeRef.current;
+    const html = iframe?.contentDocument?.documentElement?.outerHTML ?? "";
+    const clientCheck = validateStallEmailSubmitHtml(html);
+    if (!clientCheck.ok) {
+      toast.error(clientCheck.reason);
+      return;
+    }
+    const text =
+      extractPlainTextFromEmailDocument(iframe?.contentDocument ?? null) ||
+      draftText ||
+      subject;
+
     setSending(true);
     try {
       const response = await fetch(`/api/partners/${partnerId}/stall-communication`, {
@@ -109,6 +193,7 @@ export function PartnerStallCommunicationDialog({
           subject,
           recipients,
           html,
+          text,
           allocationFingerprint,
           partnerUpdatedAt,
           sendIdempotencyKey,
@@ -140,6 +225,8 @@ export function PartnerStallCommunicationDialog({
     }
   };
 
+  const showIframe = Boolean(draftHtml) && !error;
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[92vh] max-w-5xl flex-col gap-0 overflow-hidden p-0">
@@ -161,7 +248,7 @@ export function PartnerStallCommunicationDialog({
                 value={recipients}
                 onChange={(e) => setRecipients(e.target.value)}
                 placeholder="partner@example.com"
-                disabled={loading || sending}
+                disabled={sending}
               />
             </div>
             <div className="space-y-1.5 sm:col-span-2">
@@ -170,7 +257,7 @@ export function PartnerStallCommunicationDialog({
                 id="stall-email-subject"
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
-                disabled={loading || sending}
+                disabled={sending}
               />
             </div>
           </div>
@@ -196,7 +283,7 @@ export function PartnerStallCommunicationDialog({
                 size="sm"
                 variant="outline"
                 className="h-8"
-                disabled={loading || sending}
+                disabled={controlsDisabled}
                 onClick={() => {
                   if (cmd === "createLink") {
                     const url = window.prompt("Link URL (https://…)");
@@ -210,25 +297,55 @@ export function PartnerStallCommunicationDialog({
               </Button>
             ))}
           </div>
-          <div className="min-h-[360px] flex-1 overflow-hidden rounded-xl border" style={{ borderColor: LINE.subtle }}>
-            {loading ? (
-              <div className="flex h-[360px] items-center justify-center gap-2 text-sm" style={{ color: INK.muted }}>
-                <Loader2 className="h-4 w-4 animate-spin" />
-                Loading draft…
-              </div>
-            ) : (
+          <div
+            className="relative min-h-[360px] flex-1 overflow-hidden rounded-xl border"
+            style={{ borderColor: LINE.subtle }}
+          >
+            {showIframe ? (
               <iframe
                 ref={iframeRef}
+                key={`stall-email-${partnerId}-${loadGeneration}`}
                 title="Stall allocation email preview"
                 className="h-[min(58vh,640px)] w-full bg-white"
                 sandbox="allow-same-origin"
-                onLoad={() => {
-                  const doc = iframeRef.current?.contentDocument;
-                  if (!doc?.body) return;
-                  doc.body.contentEditable = "true";
-                }}
+                srcDoc={draftHtml}
+                onLoad={handleIframeLoad}
               />
+            ) : (
+              <div
+                className="flex h-[min(58vh,640px)] min-h-[360px] items-center justify-center gap-2 text-sm"
+                style={{ color: INK.muted }}
+              >
+                {loading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Loading draft…
+                  </>
+                ) : (
+                  "No email preview available."
+                )}
+              </div>
             )}
+            {loading && showIframe ? (
+              <div
+                className="absolute inset-0 flex items-center justify-center gap-2 bg-white/85 text-sm"
+                style={{ color: INK.muted }}
+                aria-busy="true"
+              >
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Loading draft…
+              </div>
+            ) : null}
+            {!loading && showIframe && !editorReady ? (
+              <div
+                className="absolute inset-0 flex items-center justify-center gap-2 bg-white/85 text-sm"
+                style={{ color: INK.muted }}
+                aria-busy="true"
+              >
+                <Loader2 className="h-4 w-4 animate-spin" />
+                Preparing editor…
+              </div>
+            ) : null}
           </div>
         </div>
         <div className="flex justify-end gap-2 border-t px-6 py-4" style={{ borderColor: LINE.subtle }}>
@@ -237,7 +354,7 @@ export function PartnerStallCommunicationDialog({
           </Button>
           <Button
             type="button"
-            disabled={loading || sending || Boolean(error)}
+            disabled={controlsDisabled || sending}
             className="text-white hover:opacity-90"
             style={{ backgroundColor: BRAND[700] }}
             onClick={() => void send()}

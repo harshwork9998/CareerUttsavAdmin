@@ -220,4 +220,28 @@ describe("stall allocation email", () => {
     expect(cleaned).not.toContain("<script");
     expect(cleaned).toContain("<table");
   });
+
+  it("rejects incomplete HTML before SMTP", async () => {
+    resetStallSendGuardForTests();
+    const partner = partnerWithStall();
+    const draft = await buildStallCommunicationComposerDraft({ partner });
+    if (!draft.ok) throw new Error("draft");
+    const send = vi.fn();
+    const result = await sendStallAllocationCommunication({
+      partner,
+      subject: draft.subject,
+      html: "<p>Missing tables</p>",
+      recipients: "ops@demo.in",
+      allocationFingerprint: draft.allocationFingerprint,
+      partnerUpdatedAt: draft.partnerUpdatedAt,
+      sendIdempotencyKey: "incomplete-html",
+      send,
+      store: createMemoryPartnerCommunicationLogStore(),
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.error).toMatch(/incomplete/i);
+    }
+    expect(send).not.toHaveBeenCalled();
+  });
 });
