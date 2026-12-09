@@ -2,6 +2,7 @@
 
 import { ChevronLeft, ChevronRight, MoreHorizontal } from "lucide-react";
 
+import { tablePageWindow } from "@/constants";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 
@@ -76,12 +77,12 @@ export function Pagination({
 
   if (totalPages <= 0) return null;
 
-  const startItem =
-    totalItems && pageSize ? (page - 1) * pageSize + 1 : undefined;
-  const endItem =
-    totalItems && pageSize
-      ? Math.min(page * pageSize, totalItems)
+  const pageWindow =
+    totalItems !== undefined && pageSize
+      ? tablePageWindow(page, totalItems, pageSize)
       : undefined;
+  const startItem = pageWindow && totalItems ? pageWindow.startItem : undefined;
+  const endItem = pageWindow && totalItems ? pageWindow.endItem : undefined;
 
   return (
     <div

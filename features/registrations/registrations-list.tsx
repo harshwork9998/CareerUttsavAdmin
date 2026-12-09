@@ -27,7 +27,7 @@ import {
   filterRegistrationsForEventCatalog,
   registrationMatchesEventFilter,
 } from "@/lib/registration-event-links";
-import { REGISTRATION_STATUSES } from "@/constants";
+import { DEFAULT_TABLE_PAGE_SIZE, REGISTRATION_STATUSES, tablePageWindow } from "@/constants";
 import { getCurrentEvents } from "@/lib/current-events";
 import {
   buildRegistrationSeminarFilterOptions,
@@ -77,7 +77,7 @@ import {
   partialRegistrationExportRow,
 } from "./partial-registrations";
 
-const PAGE_SIZE = 10;
+const PAGE_SIZE = DEFAULT_TABLE_PAGE_SIZE;
 
 function exportToCsv(
   registrations: Registration[],
@@ -387,9 +387,10 @@ export function RegistrationsList() {
     eventTitleById,
   ]);
 
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const registrationWindow = tablePageWindow(page, filtered.length, PAGE_SIZE);
+  const totalPages = registrationWindow.totalPages;
   const paginated = useMemo(() => {
-    const start = (page - 1) * PAGE_SIZE;
+    const { start } = tablePageWindow(page, filtered.length, PAGE_SIZE);
     return filtered.slice(start, start + PAGE_SIZE);
   }, [filtered, page]);
 
@@ -421,9 +422,10 @@ export function RegistrationsList() {
       }),
     [canDeleteRegistrations, partialRemarksMutation]
   );
-  const partialPages = Math.max(1, Math.ceil(partialRows.length / PAGE_SIZE));
+  const partialWindow = tablePageWindow(page, partialRows.length, PAGE_SIZE);
+  const partialPages = partialWindow.totalPages;
   const paginatedPartial = useMemo(() => {
-    const start = (page - 1) * PAGE_SIZE;
+    const { start } = tablePageWindow(page, partialRows.length, PAGE_SIZE);
     return partialRows.slice(start, start + PAGE_SIZE);
   }, [partialRows, page]);
 

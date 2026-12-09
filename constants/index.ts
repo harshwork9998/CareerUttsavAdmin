@@ -95,6 +95,25 @@ export type {
   DeliverableDefinition,
 } from "./partner-deliverables";
 
+/** Default page size for standard Admin data tables. */
+export const DEFAULT_TABLE_PAGE_SIZE = 50;
+
+export function tablePageWindow(
+  page: number,
+  totalItems: number,
+  pageSize = DEFAULT_TABLE_PAGE_SIZE
+) {
+  const safePage = Math.max(1, page);
+  const totalPages = Math.max(1, Math.ceil(totalItems / pageSize));
+  const start = (safePage - 1) * pageSize;
+  return {
+    totalPages,
+    start,
+    startItem: totalItems === 0 ? 0 : start + 1,
+    endItem: Math.min(safePage * pageSize, totalItems),
+  };
+}
+
 export const EVENT_STATUSES = ["Draft", "Published", "Live", "Completed", "Archived"] as const;
 
 export const MOCK_ADMIN = {
