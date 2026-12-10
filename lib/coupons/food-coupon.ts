@@ -8,6 +8,7 @@ export const FOOD_COUPON_QR_PREFIX = "cu-food-coupon:";
  */
 export const FOOD_COUPON_TEMPLATE_LANGUAGE = "en";
 
+/** @deprecated Use LUNCH_COUPON_WHATSAPP_TEMPLATE / REFRESHMENT_COUPON_WHATSAPP_TEMPLATE */
 export const FOOD_COUPON_WHATSAPP_TEMPLATE = {
   name: "career_uttsav_food_coupons",
   language: FOOD_COUPON_TEMPLATE_LANGUAGE,
@@ -16,6 +17,18 @@ export const FOOD_COUPON_WHATSAPP_TEMPLATE = {
   bodyVariables: ["recipient_name", "coupon_type"],
   couponTypeValues: ["lunch", "snacks"],
   messagesPerRecipient: 2,
+} as const;
+
+export const LUNCH_COUPON_WHATSAPP_TEMPLATE = {
+  name: "career_uttsav_lunch_coupon",
+  language: FOOD_COUPON_TEMPLATE_LANGUAGE,
+  header: "image",
+} as const;
+
+export const REFRESHMENT_COUPON_WHATSAPP_TEMPLATE = {
+  name: "career_uttsav_refreshment_coupon",
+  language: FOOD_COUPON_TEMPLATE_LANGUAGE,
+  header: "image",
 } as const;
 
 export const FOOD_COUPON_WHATSAPP_DELIVERY_AVAILABLE = true;

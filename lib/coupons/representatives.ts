@@ -12,6 +12,7 @@ export type CouponMealStatus =
 
 export type CouponRedemptionView = {
   meal: "LUNCH" | "SNACKS";
+  servingLabel: string;
   redemptionDate: string;
   redeemedAt: string;
   operatorName: string;

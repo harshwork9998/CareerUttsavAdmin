@@ -9,6 +9,7 @@ import {
 } from "@/lib/server/whatsapp/meta-client";
 import { maskWaId } from "@/lib/server/whatsapp/meta-webhook";
 import type { FoodCouponKeyword } from "@/lib/coupons/keyword";
+import { isEmployeeKeywordCouponAvailable } from "@/lib/server/coupons/employee-coupon-eligibility";
 
 const NO_COUPON = "No Career Uttsav food coupon is issued for this number.";
 
@@ -32,12 +33,15 @@ const prismaRetrieveDeps: FoodCouponRetrieveDeps = {
   async findCoupon(mobileLast10, meal) {
     const recipient = await prisma.couponRecipient.findUnique({
       where: { eventId_mobileLast10: { eventId: CURRENT_EVENT_ID, mobileLast10 } },
-      include: { coupons: true },
+      include: { coupons: { select: { mealType: true, token: true, revokedAt: true } } },
     });
     const coupon = recipient?.coupons.find(
       (row) => row.mealType === (meal === "lunch" ? "LUNCH" : "SNACKS")
     );
     if (!recipient || !coupon) return null;
+    if (coupon.revokedAt) return null;
+    const available = await isEmployeeKeywordCouponAvailable(recipient);
+    if (!available) return null;
     return {
       mealType: coupon.mealType,
       token: coupon.token,

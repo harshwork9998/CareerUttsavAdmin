@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { requireAdminUser } from "@/lib/server/admin-auth";
-import { updateCouponEmployee } from "@/lib/server/coupons/employee-store";
+import { softDeleteCouponEmployee, updateCouponEmployee } from "@/lib/server/coupons/employee-store";
 
 export const dynamic = "force-dynamic";
 
@@ -22,4 +22,15 @@ export async function PATCH(request: Request, context: RouteContext) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
   return NextResponse.json({ employee: result.employee });
+}
+
+export async function DELETE(_request: Request, context: RouteContext) {
+  const auth = await requireAdminUser();
+  if (auth instanceof NextResponse) return auth;
+  const { id } = await context.params;
+  const result = await softDeleteCouponEmployee(id);
+  if (!result.ok) {
+    return NextResponse.json({ error: result.error }, { status: result.status });
+  }
+  return NextResponse.json({ deleted: true, id });
 }

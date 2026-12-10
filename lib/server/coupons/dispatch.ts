@@ -1,6 +1,9 @@
 import { FOOD_COUPON_CLAIM_STALE_MS } from "@/lib/coupons/dispatch-rules";
 import type { FoodCouponType } from "@/lib/coupons/template";
-import { foodCouponTemplateMessage } from "@/lib/coupons/template";
+import {
+  lunchCouponTemplateMessage,
+  refreshmentCouponTemplateMessage,
+} from "@/lib/coupons/template";
 import { CURRENT_EVENT_ID } from "@/lib/current-events";
 import { toWhatsAppRecipientWaId } from "@/lib/server/whatsapp/campaign-phone";
 import {
@@ -60,7 +63,6 @@ export type CouponDispatchDeps = {
   upload: (png: Buffer, filename: string) => Promise<{ ok: true; mediaId: string } | { ok: false; error: string }>;
   send: (input: {
     to: string;
-    recipientName: string;
     couponType: FoodCouponType;
     mediaId: string;
   }) => Promise<{ ok: true; messageId: string } | { ok: false; error: string }>;
@@ -185,7 +187,11 @@ const prismaDeps: CouponDispatchDeps = {
     if (process.env.CAREER_UTTSAV_DISPOSABLE_DEV === "1") {
       return { ok: false, error: "disposable_dev_blocked" };
     }
-    const sent = await sendWhatsAppTemplate(foodCouponTemplateMessage(input));
+    const message =
+      input.couponType === "lunch"
+        ? lunchCouponTemplateMessage({ to: input.to, mediaId: input.mediaId })
+        : refreshmentCouponTemplateMessage({ to: input.to, mediaId: input.mediaId });
+    const sent = await sendWhatsAppTemplate(message);
     if (!sent.success) return { ok: false, error: sent.errorCode };
     return { ok: true, messageId: sent.messageId };
   },
@@ -289,7 +295,6 @@ export async function dispatchCouponMessages(
         }
         const sent = await deps.send({
           to: waId,
-          recipientName: recipient.recipientName,
           couponType,
           mediaId: uploaded.mediaId,
         });

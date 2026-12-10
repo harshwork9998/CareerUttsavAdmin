@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
@@ -8,6 +8,16 @@ import { PageHeader } from "@/components/shared/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Dialog,
   DialogContent,
@@ -90,7 +100,7 @@ function IssuanceNote({
         <ul className="mt-2 space-y-1">
           {issuance.redemptions.map((redemption) => (
             <li key={`${redemption.meal}-${redemption.redeemedAt}`}>
-              {redemption.meal === "LUNCH" ? "Lunch" : "Snacks"} · {formatAttendanceDateLabel(redemption.redemptionDate)} ·{" "}
+              {redemption.servingLabel} · {formatAttendanceDateLabel(redemption.redemptionDate)} ·{" "}
               {formatDateTimeKolkata(redemption.redeemedAt)} IST · {redemption.operatorName}
             </li>
           ))}
@@ -249,6 +259,9 @@ export function CouponsView() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<EmployeeForm>(EMPTY_FORM);
   const [importReport, setImportReport] = useState<string>("");
+  const [employeeToDelete, setEmployeeToDelete] = useState<EmployeeRow | null>(null);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [employeeDeleting, setEmployeeDeleting] = useState(false);
 
   const universities = useQuery({
     queryKey: ["coupon-universities"],
@@ -273,8 +286,17 @@ export function CouponsView() {
 
   const rows = employees.data?.employees ?? [];
   const allEmployeeIds = rows.map((row) => row.id);
+
+  useEffect(() => {
+    setSelectedEmployees((current) => current.filter((id) => allEmployeeIds.includes(id)));
+  }, [search, allEmployeeIds.join(",")]);
+
+  const visibleSelectedIds = useMemo(
+    () => selectedEmployees.filter((id) => allEmployeeIds.includes(id)),
+    [allEmployeeIds, selectedEmployees]
+  );
   const allEmployeesSelected =
-    allEmployeeIds.length > 0 && allEmployeeIds.every((id) => selectedEmployees.includes(id));
+    allEmployeeIds.length > 0 && allEmployeeIds.every((id) => visibleSelectedIds.includes(id));
 
   const saveEmployee = useMutation({
     mutationFn: async () => {
@@ -323,14 +345,9 @@ export function CouponsView() {
     onError: (error: Error) => setImportReport(error.message),
   });
 
-  const visibleSelection = useMemo(
-    () => selectedEmployees.filter((id) => allEmployeeIds.includes(id)).length,
-    [allEmployeeIds, selectedEmployees]
-  );
-
   async function deliverEmployees(mode: "send" | "resend") {
     const targets = rows
-      .filter((row) => selectedEmployees.includes(row.id))
+      .filter((row) => visibleSelectedIds.includes(row.id))
       .map((row) => ({
         name: row.name,
         designation: row.designation,
@@ -362,6 +379,40 @@ export function CouponsView() {
       setEmployeeNotice(error instanceof Error ? error.message : "Could not send coupons");
     } finally {
       setEmployeeSending(false);
+    }
+  }
+
+  async function deleteEmployees(ids: string[]) {
+    if (ids.length === 0) return;
+    setEmployeeDeleting(true);
+    try {
+      const response = await fetch("/api/coupons/employees/delete", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids }),
+      });
+      const body = (await response.json()) as {
+        error?: string;
+        deletedIds?: string[];
+        notFoundIds?: string[];
+        deletedCount?: number;
+      };
+      if (!response.ok) throw new Error(body.error ?? "Could not delete employees");
+      const deleted = new Set(body.deletedIds ?? []);
+      setSelectedEmployees((current) => current.filter((id) => !deleted.has(id)));
+      await queryClient.invalidateQueries({ queryKey: ["coupon-employees"] });
+      const skipped = body.notFoundIds?.length ?? 0;
+      toast.success(
+        `Removed ${body.deletedCount ?? deleted.size} employee${deleted.size === 1 ? "" : "s"}.${
+          skipped > 0 ? ` ${skipped} were already removed.` : ""
+        }`
+      );
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not delete employees");
+    } finally {
+      setEmployeeDeleting(false);
+      setBulkDeleteOpen(false);
+      setEmployeeToDelete(null);
     }
   }
 
@@ -452,18 +503,35 @@ export function CouponsView() {
           ) : null}
           <Card>
             <CardContent className="space-y-3 p-4">
-              <div className="flex items-center justify-between gap-3">
-                <label className="flex items-center gap-2 text-sm font-medium">
-                  <Checkbox
-                    checked={allEmployeesSelected}
-                    onCheckedChange={(value) =>
-                      setSelectedEmployees(value === true ? allEmployeeIds : [])
-                    }
-                    aria-label="Select all employees"
-                  />
-                  Select all
-                </label>
-                <p className="text-sm">{visibleSelection} selected</p>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3">
+                  <label className="flex items-center gap-2 text-sm font-medium">
+                    <Checkbox
+                      checked={allEmployeesSelected}
+                      onCheckedChange={(value) =>
+                        setSelectedEmployees(value === true ? allEmployeeIds : [])
+                      }
+                      disabled={allEmployeeIds.length === 0}
+                      aria-label="Select all employees matching this search"
+                    />
+                    {allEmployeesSelected ? "Deselect all in view" : "Select all in view"}
+                  </label>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={visibleSelectedIds.length === 0}
+                    onClick={() => setSelectedEmployees([])}
+                  >
+                    Deselect all
+                  </Button>
+                </div>
+                <p className="text-sm">
+                  {visibleSelectedIds.length} selected
+                  {visibleSelectedIds.length !== selectedEmployees.length
+                    ? ` (${selectedEmployees.length - visibleSelectedIds.length} hidden by filter)`
+                    : ""}
+                </p>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[720px] text-left text-sm">
@@ -515,7 +583,7 @@ export function CouponsView() {
                               <ul>
                                 {row.issuance.redemptions.map((redemption) => (
                                   <li key={`${redemption.meal}-${redemption.redeemedAt}`}>
-                                    {redemption.meal === "LUNCH" ? "Lunch" : "Snacks"} · {formatAttendanceDateLabel(redemption.redemptionDate)} ·{" "}
+                                    {redemption.servingLabel} · {formatAttendanceDateLabel(redemption.redemptionDate)} ·{" "}
                                     {formatDateTimeKolkata(redemption.redeemedAt)} IST · {redemption.operatorName}
                                   </li>
                                 ))}
@@ -535,23 +603,33 @@ export function CouponsView() {
                             ) : null}
                           </td>
                           <td className="py-3">
-                            <Button
-                              type="button"
-                              variant="outline"
-                              size="sm"
-                              onClick={() => {
-                                setEditingId(row.id);
-                                setForm({
-                                  name: row.name,
-                                  designation: row.designation,
-                                  institution: row.institution,
-                                  mobileNumber: row.mobileNumber,
-                                });
-                                setDialogOpen(true);
-                              }}
-                            >
-                              Edit
-                            </Button>
+                            <div className="flex flex-wrap gap-2">
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setEditingId(row.id);
+                                  setForm({
+                                    name: row.name,
+                                    designation: row.designation,
+                                    institution: row.institution,
+                                    mobileNumber: row.mobileNumber,
+                                  });
+                                  setDialogOpen(true);
+                                }}
+                              >
+                                Edit
+                              </Button>
+                              <Button
+                                type="button"
+                                variant="outline"
+                                size="sm"
+                                onClick={() => setEmployeeToDelete(row)}
+                              >
+                                Delete
+                              </Button>
+                            </div>
                           </td>
                         </tr>
                       );
@@ -563,18 +641,26 @@ export function CouponsView() {
               {!employees.isLoading && rows.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No employees match this search.</p>
               ) : null}
-              <div className="flex justify-end gap-2">
+              <div className="flex flex-wrap justify-end gap-2">
+                <Button
+                  type="button"
+                  variant="destructive"
+                  disabled={employeeDeleting || visibleSelectedIds.length === 0}
+                  onClick={() => setBulkDeleteOpen(true)}
+                >
+                  Delete selected ({visibleSelectedIds.length})
+                </Button>
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={employeeSending || visibleSelection === 0}
+                  disabled={employeeSending || visibleSelectedIds.length === 0}
                   onClick={() => deliverEmployees("resend")}
                 >
                   Resend
                 </Button>
                 <Button
                   type="button"
-                  disabled={employeeSending || visibleSelection === 0}
+                  disabled={employeeSending || visibleSelectedIds.length === 0}
                   onClick={() => deliverEmployees("send")}
                 >
                   Send
@@ -590,6 +676,56 @@ export function CouponsView() {
           </Card>
         </TabsContent>
       </Tabs>
+
+      <AlertDialog open={Boolean(employeeToDelete)} onOpenChange={(open) => !open && setEmployeeToDelete(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete employee?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {employeeToDelete
+                ? `This removes ${employeeToDelete.name} (${employeeToDelete.designation}, ${employeeToDelete.institution}) from the active employee list. Their issued coupon QRs will stop working. Historical issuance and redemption records are kept.`
+                : null}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={employeeDeleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={employeeDeleting || !employeeToDelete}
+              onClick={(event) => {
+                event.preventDefault();
+                if (employeeToDelete) void deleteEmployees([employeeToDelete.id]);
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={bulkDeleteOpen} onOpenChange={setBulkDeleteOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete selected employees?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {visibleSelectedIds.length} employee{visibleSelectedIds.length === 1 ? "" : "s"} matching
+              the current search will be removed from Send, Resend, and WhatsApp keyword retrieval.
+              Coupon QRs already issued to them will be rejected at scan. Audit history is preserved.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={employeeDeleting}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={employeeDeleting || visibleSelectedIds.length === 0}
+              onClick={(event) => {
+                event.preventDefault();
+                void deleteEmployees(visibleSelectedIds);
+              }}
+            >
+              Delete {visibleSelectedIds.length}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent>

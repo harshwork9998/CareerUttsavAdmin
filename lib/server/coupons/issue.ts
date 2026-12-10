@@ -2,6 +2,10 @@ import { randomBytes, randomUUID } from "node:crypto";
 
 import { Prisma } from "@/lib/generated/prisma/client";
 import { normalizeIndianMobileInput } from "@/lib/indian-mobile";
+import {
+  rebindEmployeeRecipientForIssuance,
+  recipientRequiresEmployeeRebind,
+} from "@/lib/server/coupons/employee-coupon-eligibility";
 import { prisma } from "@/lib/server/prisma";
 
 export type CouponIssueTarget = {
@@ -36,6 +40,7 @@ type StoredCoupon = {
   mealType: "LUNCH" | "SNACKS";
   token: string;
   deliveryStatus: "NOT_SENT" | "SENDING" | "ACCEPTED" | "DELIVERED" | "FAILED" | "SENT";
+  revokedAt: Date | null;
 };
 
 type StoredRecipient = {
@@ -45,6 +50,8 @@ type StoredRecipient = {
   recipientName: string;
   designation: string | null;
   institution: string;
+  sourceKind: string;
+  sourceEmployeeId: string | null;
   coupons: StoredCoupon[];
 };
 
@@ -105,10 +112,13 @@ const prismaCouponStore: CouponIssueStore = {
       recipientName: row.recipientName,
       designation: row.designation,
       institution: row.institution,
+      sourceKind: row.sourceKind,
+      sourceEmployeeId: row.sourceEmployeeId,
       coupons: row.coupons.map((coupon) => ({
         mealType: coupon.mealType,
         token: coupon.token,
         deliveryStatus: coupon.deliveryStatus,
+        revokedAt: coupon.revokedAt,
       })),
     };
   },
@@ -151,10 +161,13 @@ const prismaCouponStore: CouponIssueStore = {
         recipientName: row.recipientName,
         designation: row.designation,
         institution: row.institution,
+        sourceKind: row.sourceKind,
+        sourceEmployeeId: row.sourceEmployeeId,
         coupons: row.coupons.map((coupon) => ({
           mealType: coupon.mealType,
           token: coupon.token,
           deliveryStatus: coupon.deliveryStatus,
+          revokedAt: coupon.revokedAt,
         })),
       };
     } catch (error) {
@@ -193,6 +206,23 @@ export async function issueCouponPairs(
   for (const [mobileLast10, target] of grouped) {
     const existing = await store.findByMobile(eventId, mobileLast10);
     if (existing) {
+      if (
+        target.sourceKind === "employee" &&
+        target.sourceEmployeeId &&
+        (await recipientRequiresEmployeeRebind(existing, target.sourceEmployeeId))
+      ) {
+        await rebindEmployeeRecipientForIssuance({
+          recipientId: existing.id,
+          employeeId: target.sourceEmployeeId,
+          recipientName: target.name.trim(),
+          designation: target.designation?.trim() || null,
+          institution: target.institution.trim(),
+        });
+        const rebound = await store.findByMobile(eventId, mobileLast10);
+        if (!rebound) throw new Error("Rebound employee recipient could not be reloaded");
+        issued.push(pairFrom(rebound, true));
+        continue;
+      }
       issued.push(pairFrom(existing, false));
       continue;
     }

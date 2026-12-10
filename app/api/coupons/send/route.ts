@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { requireAdminUser } from "@/lib/server/admin-auth";
+import { assertCouponEmployeeTargetsActive } from "@/lib/server/coupons/employee-coupon-eligibility";
 import { dispatchCouponMessages, type CouponDispatchMode } from "@/lib/server/coupons/dispatch";
 import type { CouponIssueTarget } from "@/lib/server/coupons/issue";
 
@@ -17,6 +18,13 @@ export async function POST(request: Request) {
   const targets = Array.isArray(body.targets) ? body.targets : [];
   if (targets.length === 0) {
     return NextResponse.json({ error: "Select at least one person" }, { status: 400 });
+  }
+  const employeeIds = targets
+    .filter((target) => target.sourceKind === "employee" && target.sourceEmployeeId)
+    .map((target) => target.sourceEmployeeId as string);
+  const activeEmployees = await assertCouponEmployeeTargetsActive(employeeIds);
+  if (!activeEmployees.ok) {
+    return NextResponse.json({ error: activeEmployees.error }, { status: 409 });
   }
   const result = await dispatchCouponMessages(targets, mode);
   return NextResponse.json({

@@ -2,7 +2,8 @@ export type FoodCouponKeyword = "lunch" | "snacks";
 
 export function parseFoodCouponKeyword(text: string | null | undefined): FoodCouponKeyword | null {
   const value = text?.trim().toLowerCase();
-  if (value === "lunch" || value === "snacks") return value;
+  if (value === "lunch") return "lunch";
+  if (value === "snacks" || value === "snack") return "snacks";
   return null;
 }
 

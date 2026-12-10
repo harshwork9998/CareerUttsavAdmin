@@ -624,6 +624,14 @@ enum CouponDeliveryStatus {
   SENT
 }
 
+enum CouponRedemptionServingSlot {
+  LUNCH
+  REFRESHMENT_MORNING
+  REFRESHMENT_AFTERNOON
+  REFRESHMENT_DAILY_LEGACY
+  REFRESHMENT_HISTORICAL_AMBIGUOUS
+}
+
 model AdminUser {
   id                  String                  @id
   name                String
@@ -916,18 +924,19 @@ model WhatsAppSuppression {
 // ─── Food coupons (one lunch + one snacks coupon per mobile) ────────────────
 
 model CouponEmployee {
-  id           String   @id
+  id           String    @id
   eventId      String
   name         String
   designation  String
   institution  String
   mobileNumber String
   mobileLast10 String
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  deletedAt    DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
-  @@unique([eventId, mobileLast10])
   @@index([eventId])
+  @@index([eventId, mobileLast10])
   @@map("coupon_employees")
 }
 
@@ -962,6 +971,7 @@ model Coupon {
   deliveredAt    DateTime?
   failedAt       DateTime?
   lastError      String?
+  revokedAt      DateTime?
   issuedAt       DateTime             @default(now())
   redemptions    CouponRedemption[]
 
@@ -970,15 +980,16 @@ model Coupon {
 }
 
 model CouponRedemption {
-  id         String    @id
-  couponId   String
-  coupon     Coupon    @relation(fields: [couponId], references: [id], onDelete: Cascade)
-  redeemedOn DateTime  @db.Date
-  redeemedAt DateTime
-  operatorId String?
-  operator   AdminUser? @relation(fields: [operatorId], references: [id], onDelete: SetNull)
+  id          String                      @id
+  couponId    String
+  coupon      Coupon                      @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  redeemedOn  DateTime                    @db.Date
+  redeemedAt  DateTime
+  servingSlot CouponRedemptionServingSlot
+  operatorId  String?
+  operator    AdminUser?                  @relation(fields: [operatorId], references: [id], onDelete: SetNull)
 
-  @@unique([couponId, redeemedOn])
+  @@unique([couponId, redeemedOn, servingSlot])
   @@index([redeemedOn])
   @@map("coupon_redemptions")
 }

@@ -17,6 +17,9 @@
 # Generated lead-attribution QR PNGs (regenerate via scripts/generate-lead-attribution-qrs.ts)
 /lead-attribution-qr/
 
+# Local coupon artwork samples (synthetic QR); bases stay in public/coupons/*.png
+/public/coupons/samples/
+
 # misc
 .DS_Store
 *.pem

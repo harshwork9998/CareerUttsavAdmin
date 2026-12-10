@@ -139,22 +139,22 @@ describePg("coupon management (PostgreSQL)", () => {
       ).rejects.toMatchObject({ code: "23505" });
       await client.query("ROLLBACK TO SAVEPOINT duplicate_coupon");
       await client.query(
-        `INSERT INTO coupon_redemptions (id, "couponId", "redeemedOn", "redeemedAt")
-         VALUES ($1, $2, DATE '2026-12-19', NOW())`,
+        `INSERT INTO coupon_redemptions (id, "couponId", "redeemedOn", "redeemedAt", "servingSlot")
+         VALUES ($1, $2, DATE '2026-12-19', NOW(), 'LUNCH')`,
         [`redeem-${mobile}`, `lunch-${mobile}`]
       );
       await client.query("SAVEPOINT duplicate_redemption");
       await expect(
         client.query(
-          `INSERT INTO coupon_redemptions (id, "couponId", "redeemedOn", "redeemedAt")
-           VALUES ($1, $2, DATE '2026-12-19', NOW())`,
+          `INSERT INTO coupon_redemptions (id, "couponId", "redeemedOn", "redeemedAt", "servingSlot")
+           VALUES ($1, $2, DATE '2026-12-19', NOW(), 'LUNCH')`,
           [`redeem-again-${mobile}`, `lunch-${mobile}`]
         )
       ).rejects.toMatchObject({ code: "23505" });
       await client.query("ROLLBACK TO SAVEPOINT duplicate_redemption");
       await client.query(
-        `INSERT INTO coupon_redemptions (id, "couponId", "redeemedOn", "redeemedAt")
-         VALUES ($1, $2, DATE '2026-12-20', NOW())`,
+        `INSERT INTO coupon_redemptions (id, "couponId", "redeemedOn", "redeemedAt", "servingSlot")
+         VALUES ($1, $2, DATE '2026-12-20', NOW(), 'LUNCH')`,
         [`redeem-next-${mobile}`, `lunch-${mobile}`]
       );
       const status = await client.query<{ deliveryStatus: string }>(

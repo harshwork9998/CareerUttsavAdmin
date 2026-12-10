@@ -1,4 +1,6 @@
+import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
+import path from "node:path";
 
 import { loadSync, type Font } from "opentype.js";
 import QRCode from "qrcode";
@@ -6,20 +8,26 @@ import sharp from "sharp";
 
 import { foodCouponQrPayload } from "@/lib/coupons/food-coupon";
 import {
+  assertBaseMatchesApproved,
+  COUPON_ARTWORK_REFERENCE_WIDTH,
+  COUPON_LAYOUT_PATH,
+  layoutForMeal,
+  qrPixelSizeForBox,
+  qrPlacementInBox,
+  type CouponMealLayout,
+} from "@/lib/server/coupons/coupon-artwork-layout";
+import {
+  LUNCH_LOUNGE_ARTWORK_PATH,
+  REFRESHMENT_PASS_ARTWORK_PATH,
+} from "@/lib/server/coupons/coupon-artwork-paths";
+import { drawable, fitTextBlock, type FittedTextBlock } from "@/lib/server/coupons/coupon-text-layout";
+import {
   EVENT_PASS_FONT_PATH,
-  EVENT_PASS_LOGO_PATH,
   EVENT_PASS_QR_ERROR_CORRECTION,
   EVENT_PASS_QR_MARGIN_MODULES,
 } from "@/lib/server/whatsapp/event-pass";
 
-export const COUPON_IMAGE_WIDTH = 1080;
-export const COUPON_IMAGE_HEIGHT = 1350;
-export const COUPON_QR_SIZE = 640;
-export const COUPON_QR_X = Math.round((COUPON_IMAGE_WIDTH - COUPON_QR_SIZE) / 2);
-export const COUPON_QR_Y = 600;
-
-const NAVY = "#0E1848";
-const INK = "#1A2344";
+export { COUPON_ARTWORK_REFERENCE_WIDTH };
 
 export type CouponImageInput = {
   meal: "LUNCH" | "SNACKS";
@@ -29,107 +37,164 @@ export type CouponImageInput = {
   token: string;
 };
 
-let cachedFont: Font | null = null;
+const COUPON_DETAIL_FONT_PATH = path.join(
+  process.cwd(),
+  "public",
+  "fonts",
+  "LiberationSans-Regular.ttf"
+);
 
-function font(): Font {
-  if (!cachedFont) cachedFont = loadSync(EVENT_PASS_FONT_PATH);
-  return cachedFont;
+let cachedNameFont: Font | null = null;
+let cachedDetailFont: Font | null = null;
+
+function nameFont(): Font {
+  if (!cachedNameFont) cachedNameFont = loadSync(EVENT_PASS_FONT_PATH);
+  return cachedNameFont;
 }
 
-function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
+function detailFont(): Font {
+  if (!cachedDetailFont) cachedDetailFont = loadSync(COUPON_DETAIL_FONT_PATH);
+  return cachedDetailFont;
 }
 
-function drawable(value: string): string {
-  const face = font();
-  let result = "";
-  for (const char of value) {
-    const glyph = face.charToGlyph(char);
-    result += glyph.unicode === undefined ? "" : char;
+function textPaths(
+  face: Font,
+  block: FittedTextBlock,
+  centerX: number,
+  fill: string
+): string {
+  return block.lines
+    .map((line, index) => {
+      const width = face.getAdvanceWidth(drawable(face, line), block.fontSize);
+      const y = block.baselineStart + index * block.lineHeight;
+      const pathData = face
+        .getPath(drawable(face, line), centerX - width / 2, y, block.fontSize)
+        .toPathData(2);
+      if (!pathData) return "";
+      return `<path d="${pathData}" fill="${fill}"/>`;
+    })
+    .filter(Boolean)
+    .join("\n");
+}
+
+function artworkPath(meal: "LUNCH" | "SNACKS"): string {
+  return meal === "LUNCH" ? LUNCH_LOUNGE_ARTWORK_PATH : REFRESHMENT_PASS_ARTWORK_PATH;
+}
+
+export function assertCouponArtworkAvailable(meal: "LUNCH" | "SNACKS"): void {
+  const file = artworkPath(meal);
+  if (!existsSync(file)) {
+    throw new Error(`Missing approved food coupon artwork base: ${file}`);
   }
-  return result.trim();
-}
-
-function outlined(value: string, x: number, y: number, fontSize: number, fill: string): string {
-  const text = drawable(value);
-  if (!text) return "";
-  const face = font();
-  const width = face.getAdvanceWidth(text, fontSize);
-  const path = face.getPath(text, x - width / 2, y, fontSize).toPathData(2);
-  if (!path) return "";
-  return `<path data-coupon-text="${escapeXml(text)}" d="${path}" fill="${fill}"/>`;
-}
-
-function wrap(value: string, maxChars: number): string[] {
-  const words = drawable(value).split(/\s+/).filter(Boolean);
-  const lines: string[] = [];
-  let current = "";
-  for (const word of words) {
-    const next = current ? `${current} ${word}` : word;
-    if (next.length > maxChars && current) {
-      lines.push(current);
-      current = word;
-    } else {
-      current = next;
-    }
+  if (!existsSync(COUPON_LAYOUT_PATH)) {
+    throw new Error(`Missing approved coupon layout: ${COUPON_LAYOUT_PATH}`);
   }
-  if (current) lines.push(current);
-  return lines.slice(0, 3);
+  if (!existsSync(COUPON_DETAIL_FONT_PATH)) {
+    throw new Error(`Missing coupon detail font: ${COUPON_DETAIL_FONT_PATH}`);
+  }
+  assertBaseMatchesApproved(meal, readFileSync(file));
 }
 
-export async function renderFoodCouponQrPng(token: string): Promise<Buffer> {
+async function loadArtworkBase(meal: "LUNCH" | "SNACKS"): Promise<Buffer | null> {
+  const file = artworkPath(meal);
+  if (!existsSync(file)) return null;
+  const buf = await readFile(file);
+  assertBaseMatchesApproved(meal, buf);
+  return buf;
+}
+
+export async function renderFoodCouponQrPng(token: string, pixelSize: number): Promise<Buffer> {
   return QRCode.toBuffer(foodCouponQrPayload(token), {
     errorCorrectionLevel: EVENT_PASS_QR_ERROR_CORRECTION,
     margin: EVENT_PASS_QR_MARGIN_MODULES,
-    width: COUPON_QR_SIZE,
+    width: pixelSize,
     type: "png",
     color: { dark: "#000000", light: "#FFFFFF" },
   });
 }
 
-export async function renderFoodCouponPng(input: CouponImageInput): Promise<Buffer> {
-  const heading = input.meal === "LUNCH" ? "LUNCH COUPON" : "SNACKS COUPON";
-  const name = wrap(input.recipientName, 32)[0] ?? "";
-  const designation = wrap(input.designation ?? "", 40)[0] ?? "";
-  const institution = wrap(input.institution, 40)[0] ?? "";
-  const parts = [
-    outlined("Career Uttsav", 540, 250, 42, NAVY),
-    outlined(heading, 540, 330, 64, NAVY),
-    outlined(name, 540, 410, 36, INK),
-    outlined(designation, 540, 460, 28, INK),
-    outlined(institution, 540, 520, 28, INK),
-    outlined("This coupon can be redeemed once per day.", 540, 1310, 26, INK),
-  ];
+function buildDynamicSvg(input: CouponImageInput, layout: CouponMealLayout): string {
+  const { canvasWidth } = layout;
+  const nameBlock = fitTextBlock(nameFont(), input.recipientName, layout.name);
+  const detailText = [input.designation, input.institution].filter(Boolean).join(" | ");
+  const detailBlock = fitTextBlock(detailFont(), detailText, layout.detail);
+  const paths = [
+    textPaths(nameFont(), nameBlock, layout.name.centerX, layout.name.fill),
+    textPaths(detailFont(), detailBlock, layout.detail.centerX, layout.detail.fill),
+  ].join("\n");
 
-  const svg = `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${COUPON_IMAGE_WIDTH}" height="${COUPON_IMAGE_HEIGHT}" viewBox="0 0 ${COUPON_IMAGE_WIDTH} ${COUPON_IMAGE_HEIGHT}">
-  <rect width="100%" height="100%" fill="#FFFFFF"/>
-  <rect x="48" y="48" width="984" height="1254" rx="28" fill="none" stroke="#0E1848" stroke-width="4"/>
-  ${parts.join("\n")}
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="${canvasWidth}" height="${canvasWidth}" viewBox="0 0 ${canvasWidth} ${canvasWidth}">
+  ${paths}
 </svg>`;
+}
 
-  const [textLayer, qrPng, logo] = await Promise.all([
-    sharp(Buffer.from(svg)).png().toBuffer(),
-    renderFoodCouponQrPng(input.token),
-    readFile(EVENT_PASS_LOGO_PATH).then((file) =>
-      sharp(file)
-        .resize(340, 120, { fit: "inside", withoutEnlargement: true })
-        .png()
-        .toBuffer()
-    ),
+async function artworkDimensions(base: Buffer): Promise<{ width: number; height: number }> {
+  const meta = await sharp(base).metadata();
+  if (!meta.width || !meta.height) throw new Error("Coupon artwork base has no dimensions");
+  if (meta.width !== meta.height) {
+    throw new Error(`Coupon artwork must be square; got ${meta.width}×${meta.height}`);
+  }
+  if (meta.width !== COUPON_ARTWORK_REFERENCE_WIDTH) {
+    throw new Error(
+      `Coupon artwork must be ${COUPON_ARTWORK_REFERENCE_WIDTH}×${COUPON_ARTWORK_REFERENCE_WIDTH}; got ${meta.width}×${meta.height}`
+    );
+  }
+  return { width: meta.width, height: meta.height };
+}
+
+export async function renderFoodCouponPng(input: CouponImageInput): Promise<Buffer> {
+  const inProduction = process.env.NODE_ENV === "production";
+  const artworkBase = await loadArtworkBase(input.meal);
+  if (inProduction && !artworkBase) {
+    assertCouponArtworkAvailable(input.meal);
+  }
+  if (!artworkBase) {
+    throw new Error(`Missing approved coupon artwork base for ${input.meal}`);
+  }
+
+  await artworkDimensions(artworkBase);
+  const layout = layoutForMeal(input.meal);
+  const qrSize = qrPixelSizeForBox(layout.qrBox);
+  const qr = qrPlacementInBox(layout.qrBox, qrSize);
+  if (qr.y + qr.size > layout.scanInstructionsTop) {
+    throw new Error(
+      `QR placement overlaps scan instructions for ${input.meal} (bottom=${qr.y + qr.size}, scanY=${layout.scanInstructionsTop})`
+    );
+  }
+  const overlaySvg = buildDynamicSvg(input, layout);
+  const [overlayLayer, qrPng] = await Promise.all([
+    sharp(Buffer.from(overlaySvg)).png().toBuffer(),
+    renderFoodCouponQrPng(input.token, qr.size),
   ]);
-  const logoMeta = await sharp(logo).metadata();
-  const logoLeft = Math.round((COUPON_IMAGE_WIDTH - (logoMeta.width ?? 340)) / 2);
 
-  return sharp(textLayer)
+  return sharp(artworkBase)
     .composite([
-      { input: logo, left: logoLeft, top: 72 },
-      { input: qrPng, left: COUPON_QR_X, top: COUPON_QR_Y },
+      { input: overlayLayer, top: 0, left: 0 },
+      { input: qrPng, top: qr.y, left: qr.x },
     ])
     .png()
     .toBuffer();
+}
+
+export async function getCouponQrPlacement(meal: "LUNCH" | "SNACKS"): Promise<{
+  width: number;
+  height: number;
+  qrX: number;
+  qrY: number;
+  qrSize: number;
+}> {
+  const base = await loadArtworkBase(meal);
+  if (!base) throw new Error("Artwork base missing");
+  const { width } = await artworkDimensions(base);
+  const layout = layoutForMeal(meal);
+  const qrSize = qrPixelSizeForBox(layout.qrBox);
+  const qr = qrPlacementInBox(layout.qrBox, qrSize);
+  return {
+    width,
+    height: width,
+    qrX: qr.x,
+    qrY: qr.y,
+    qrSize: qr.size,
+  };
 }

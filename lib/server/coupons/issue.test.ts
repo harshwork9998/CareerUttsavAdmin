@@ -6,6 +6,8 @@ import {
   FOOD_COUPON_WHATSAPP_TEMPLATE,
   foodCouponQrPayload,
   isFoodCouponQrPayload,
+  LUNCH_COUPON_WHATSAPP_TEMPLATE,
+  REFRESHMENT_COUPON_WHATSAPP_TEMPLATE,
 } from "@/lib/coupons/food-coupon";
 import { eventPassQrPayload } from "@/lib/server/whatsapp/event-pass";
 import {
@@ -24,7 +26,14 @@ function memoryStore() {
       recipientName: string;
       designation: string | null;
       institution: string;
-      coupons: { mealType: "LUNCH" | "SNACKS"; token: string; deliveryStatus: "NOT_SENT" }[];
+      sourceKind: string;
+      sourceEmployeeId: string | null;
+      coupons: {
+        mealType: "LUNCH" | "SNACKS";
+        token: string;
+        deliveryStatus: "NOT_SENT";
+        revokedAt: Date | null;
+      }[];
     }
   >();
   let inserts = 0;
@@ -43,9 +52,21 @@ function memoryStore() {
         recipientName: input.recipientName,
         designation: input.designation,
         institution: input.institution,
+        sourceKind: input.sourceKind,
+        sourceEmployeeId: input.sourceEmployeeId,
         coupons: [
-          { mealType: "LUNCH" as const, token: input.lunchToken, deliveryStatus: "NOT_SENT" as const },
-          { mealType: "SNACKS" as const, token: input.snacksToken, deliveryStatus: "NOT_SENT" as const },
+          {
+            mealType: "LUNCH" as const,
+            token: input.lunchToken,
+            deliveryStatus: "NOT_SENT" as const,
+            revokedAt: null,
+          },
+          {
+            mealType: "SNACKS" as const,
+            token: input.snacksToken,
+            deliveryStatus: "NOT_SENT" as const,
+            revokedAt: null,
+          },
         ],
       };
       rows.set(key, row);
@@ -185,9 +206,21 @@ describe("coupon issuance identity", () => {
           recipientName: input.recipientName,
           designation: input.designation,
           institution: input.institution,
+          sourceKind: input.sourceKind,
+          sourceEmployeeId: input.sourceEmployeeId,
           coupons: [
-            { mealType: "LUNCH", token: input.lunchToken, deliveryStatus: "NOT_SENT" },
-            { mealType: "SNACKS", token: input.snacksToken, deliveryStatus: "NOT_SENT" },
+            {
+              mealType: "LUNCH",
+              token: input.lunchToken,
+              deliveryStatus: "NOT_SENT",
+              revokedAt: null,
+            },
+            {
+              mealType: "SNACKS",
+              token: input.snacksToken,
+              deliveryStatus: "NOT_SENT",
+              revokedAt: null,
+            },
           ],
         };
         return stored;
@@ -219,7 +252,8 @@ describe("coupon issuance identity", () => {
     expect(FOOD_COUPON_WHATSAPP_TEMPLATE.language).toBe("en");
     expect(FOOD_COUPON_WHATSAPP_TEMPLATE.couponTypeValues).toEqual(["lunch", "snacks"]);
     expect(FOOD_COUPON_WHATSAPP_TEMPLATE.name).toBe("career_uttsav_food_coupons");
-    expect(FOOD_COUPON_WHATSAPP_TEMPLATE.bodyVariables).toEqual(["recipient_name", "coupon_type"]);
+    expect(LUNCH_COUPON_WHATSAPP_TEMPLATE.name).toBe("career_uttsav_lunch_coupon");
+    expect(REFRESHMENT_COUPON_WHATSAPP_TEMPLATE.name).toBe("career_uttsav_refreshment_coupon");
     expect(COUPON_IDENTITY_LIMITATIONS.some((line) => line.includes("does not move"))).toBe(true);
   });
 });

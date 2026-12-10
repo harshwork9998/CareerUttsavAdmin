@@ -5,14 +5,22 @@ import { useRouter } from "next/navigation";
 import { Html5Qrcode } from "html5-qrcode";
 
 import { shouldIgnoreHeldQrPayload } from "@/lib/check-in-scanner-utils";
+import {
+  foodScannerIsSuccessfulRedemption,
+  foodScannerServingTitle,
+  foodScannerSuccessHeadline,
+  type FoodScannerRedeemOutcome,
+  type FoodScannerServing,
+} from "@/lib/coupons/scanner-redeem-ui";
 import { formatAttendanceDateLabel } from "@/lib/registration-attendance";
 import { formatDateTimeKolkata } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { useAuthStore } from "@/store/auth-store";
 
 type RedeemResponse = {
-  outcome: "redeemed" | "already_redeemed" | "invalid" | "registration_qr" | "unknown";
+  outcome: FoodScannerRedeemOutcome;
   meal?: "LUNCH" | "SNACKS";
+  serving?: FoodScannerServing;
   recipientName?: string;
   designation?: string | null;
   institution?: string;
@@ -21,10 +29,6 @@ type RedeemResponse = {
 };
 
 const SCANNER_ID = "food-coupon-scanner";
-
-function mealTitle(meal: "LUNCH" | "SNACKS"): string {
-  return meal === "LUNCH" ? "Lunch" : "Snacks";
-}
 
 export function FoodCouponScanner() {
   const router = useRouter();
@@ -111,9 +115,12 @@ export function FoodCouponScanner() {
     };
   }, [startScanner, stopScanner]);
 
-  const success = result?.outcome === "redeemed";
+  const success =
+    result && result.outcome !== "network" ? foodScannerIsSuccessfulRedemption(result) : false;
   const duplicate = result?.outcome === "already_redeemed";
+  const blocked = result?.outcome === "refreshment_blocked_hours";
   const meal = result && "meal" in result ? result.meal : undefined;
+  const serving = result && "serving" in result ? result.serving : undefined;
 
   return (
     <div className="min-h-screen bg-background">
@@ -132,7 +139,16 @@ export function FoodCouponScanner() {
       <div className="mx-auto max-w-lg space-y-4 px-4 py-4">
         <div id={SCANNER_ID} className="overflow-hidden rounded-2xl border bg-black" />
         {cameraError ? <p className="text-sm text-destructive">{cameraError}</p> : null}
-        {result ? <ResultPanel result={result} success={success} duplicate={duplicate} meal={meal} /> : null}
+        {result ? (
+          <ResultPanel
+            result={result}
+            success={success}
+            duplicate={duplicate}
+            blocked={blocked}
+            meal={meal}
+            serving={serving}
+          />
+        ) : null}
         <Button
           type="button"
           className="w-full"
@@ -153,12 +169,16 @@ function ResultPanel({
   result,
   success,
   duplicate,
+  blocked,
   meal,
+  serving,
 }: {
   result: RedeemResponse | { outcome: "network" };
   success: boolean;
   duplicate: boolean;
+  blocked: boolean;
   meal?: "LUNCH" | "SNACKS";
+  serving?: RedeemResponse["serving"];
 }) {
   if (result.outcome === "network") {
     return (
@@ -194,16 +214,26 @@ function ResultPanel({
       </div>
     );
   }
+  if (blocked) {
+    return (
+      <div className="rounded-2xl border border-amber-500 bg-amber-50 p-5 text-center text-amber-950">
+        <p className="text-2xl font-bold">{foodScannerSuccessHeadline(result, false)}</p>
+        <p className="mt-2 text-sm">Refreshment is not served between 1:00 PM and 3:00 PM IST.</p>
+      </div>
+    );
+  }
   const tone =
     meal === "SNACKS"
       ? "border-teal-600 bg-teal-50 text-teal-950"
       : "border-amber-500 bg-amber-50 text-amber-950";
   return (
-    <div className={`rounded-2xl border-4 p-5 text-center ${success ? tone : "border-destructive bg-destructive/5"}`}>
-      <p className="text-2xl font-bold">
-        {success ? "Redemption successful" : "Already redeemed today"}
-      </p>
-      {meal ? <p className="mt-2 text-3xl font-black tracking-wide">{mealTitle(meal)}</p> : null}
+    <div
+      className={`rounded-2xl border-4 p-5 text-center ${
+        success ? tone : duplicate ? "border-destructive bg-destructive/5" : tone
+      }`}
+    >
+      <p className="text-2xl font-bold">{foodScannerSuccessHeadline(result, success)}</p>
+      <p className="mt-2 text-2xl font-black tracking-wide">{foodScannerServingTitle(serving, meal)}</p>
       <p className="mt-3 text-xl font-semibold">{result.recipientName}</p>
       {result.designation ? <p className="text-base">{result.designation}</p> : null}
       <p className="text-base">{result.institution}</p>

@@ -11,9 +11,21 @@ type CouponRow = {
   redemptions: {
     redeemedOn: Date;
     redeemedAt: Date;
+    servingSlot: string;
     operator: { name: string } | null;
   }[];
 };
+
+function servingLabelForHistory(meal: "LUNCH" | "SNACKS", servingSlot: string): string {
+  if (meal === "LUNCH") return "Lunch Lounge";
+  if (servingSlot === "REFRESHMENT_MORNING") return "Refreshment — first serving";
+  if (servingSlot === "REFRESHMENT_AFTERNOON") return "Refreshment — second serving";
+  if (servingSlot === "REFRESHMENT_HISTORICAL_AMBIGUOUS") {
+    return "Refreshment — historical (1–3 PM IST)";
+  }
+  if (servingSlot === "REFRESHMENT_DAILY_LEGACY") return "Refreshment — legacy daily";
+  return "Refreshment Pass";
+}
 
 function issuanceFromCoupons(
   recipientName: string,
@@ -36,6 +48,10 @@ function issuanceFromCoupons(
     coupon.mealType === "LUNCH" || coupon.mealType === "SNACKS"
       ? coupon.redemptions.map((redemption) => ({
           meal: coupon.mealType as "LUNCH" | "SNACKS",
+          servingLabel: servingLabelForHistory(
+            coupon.mealType as "LUNCH" | "SNACKS",
+            redemption.servingSlot
+          ),
           redemptionDate: attendanceDateKey(redemption.redeemedOn),
           redeemedAt: redemption.redeemedAt.toISOString(),
           operatorName: redemption.operator?.name ?? "Unknown operator",
@@ -70,6 +86,7 @@ const couponInclude = {
       select: {
         redeemedOn: true,
         redeemedAt: true,
+        servingSlot: true,
         operator: { select: { name: true } },
       },
       orderBy: { redeemedAt: "desc" as const },
@@ -88,7 +105,7 @@ export async function listUniversityCouponCards(eventId = CURRENT_EVENT_ID) {
       include: { coupons: couponInclude },
     }),
     prisma.couponEmployee.findMany({
-      where: { eventId },
+      where: { eventId, deletedAt: null },
       select: { mobileLast10: true },
     }),
   ]);

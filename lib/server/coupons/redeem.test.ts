@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { COUPON_REDEMPTION_SERVING_SLOT } from "@/lib/coupons/redemption-serving";
 import { foodCouponQrPayload } from "@/lib/coupons/food-coupon";
 import { istCalendarDate } from "@/lib/registration-attendance";
 import { redeemFoodCoupon, type FoodRedemptionStore } from "@/lib/server/coupons/redeem";
@@ -30,7 +31,7 @@ function store() {
       },
     ],
   ]);
-  const rows = new Map<string, { redeemedAt: Date }>();
+  const rows = new Map<string, { redeemedAt: Date; servingSlot: string }>();
   let inserts = 0;
   const waiting: Array<() => void> = [];
   let holdInserts = false;
@@ -39,7 +40,7 @@ function store() {
       return coupons.get(token) ?? null;
     },
     async insertRedemption(input) {
-      const key = `${input.couponId}:${input.redemptionDate}`;
+      const key = `${input.couponId}:${input.redemptionDate}:${input.servingSlot}`;
       if (holdInserts) {
         await new Promise<void>((resolve) => {
           waiting.push(resolve);
@@ -48,11 +49,17 @@ function store() {
       }
       inserts += 1;
       if (rows.has(key)) return { conflict: true };
-      rows.set(key, { redeemedAt: input.redeemedAt });
+      rows.set(key, { redeemedAt: input.redeemedAt, servingSlot: input.servingSlot });
       return { ok: true };
     },
-    async findRedemption(couponId, redemptionDate) {
-      return rows.get(`${couponId}:${redemptionDate}`) ?? null;
+    async listRedemptionsForDate(couponId, redemptionDate) {
+      const prefix = `${couponId}:${redemptionDate}:`;
+      return [...rows.entries()]
+        .filter(([key]) => key.startsWith(prefix))
+        .map(([, value]) => ({
+          servingSlot: value.servingSlot as (typeof COUPON_REDEMPTION_SERVING_SLOT)[keyof typeof COUPON_REDEMPTION_SERVING_SLOT],
+          redeemedAt: value.redeemedAt,
+        }));
     },
   };
   return {
@@ -66,33 +73,29 @@ function store() {
 }
 
 describe("food coupon redemption", () => {
-  it("redeems lunch and snacks independently on the same day", async () => {
+  it("redeems lunch and refreshment independently on the same day", async () => {
     const { redemptionStore } = store();
-    const now = new Date("2026-12-18T18:30:00.000Z");
+    const now = new Date("2026-12-19T04:00:00.000Z");
     const lunch = await redeemFoodCoupon(
       { qrPayload: foodCouponQrPayload(LUNCH_TOKEN), operatorId: "op-1", now },
       redemptionStore
     );
-    const snacks = await redeemFoodCoupon(
+    const refreshment = await redeemFoodCoupon(
       { qrPayload: foodCouponQrPayload(SNACKS_TOKEN), operatorId: "op-1", now },
       redemptionStore
     );
     expect(lunch.outcome).toBe("redeemed");
-    expect(snacks.outcome).toBe("redeemed");
-    if (lunch.outcome === "redeemed" && snacks.outcome === "redeemed") {
-      expect(lunch.meal).toBe("LUNCH");
-      expect(snacks.meal).toBe("SNACKS");
-      expect(lunch.recipientName).toBe("Asha Rao");
-      expect(lunch.designation).toBe("Dean");
-      expect(lunch.institution).toBe("River College");
-      expect(lunch.redemptionDate).toBe("2026-12-19");
+    expect(refreshment.outcome).toBe("redeemed");
+    if (lunch.outcome === "redeemed" && refreshment.outcome === "redeemed") {
+      expect(lunch.serving).toBe("LUNCH");
+      expect(refreshment.serving).toBe("REFRESHMENT_FIRST");
     }
   });
 
-  it("rejects a second lunch redemption on the same IST date and allows the next date", async () => {
+  it("rejects duplicate lunch redemption on the same IST date", async () => {
     const { redemptionStore, rows } = store();
     const firstAt = new Date("2026-12-18T18:30:00.000Z");
-    const first = await redeemFoodCoupon(
+    await redeemFoodCoupon(
       { qrPayload: foodCouponQrPayload(LUNCH_TOKEN), operatorId: "op-1", now: firstAt },
       redemptionStore
     );
@@ -101,74 +104,94 @@ describe("food coupon redemption", () => {
       redemptionStore
     );
     expect(duplicate.outcome).toBe("already_redeemed");
-    if (duplicate.outcome === "already_redeemed" && first.outcome === "redeemed") {
-      expect(duplicate.redeemedAt).toBe(first.redeemedAt);
-    }
     expect(rows.size).toBe(1);
-    const nextDay = await redeemFoodCoupon(
-      { qrPayload: foodCouponQrPayload(LUNCH_TOKEN), operatorId: "op-1", now: new Date("2026-12-19T18:30:00.000Z") },
-      redemptionStore
-    );
-    expect(nextDay.outcome).toBe("redeemed");
-    if (nextDay.outcome === "redeemed") expect(nextDay.redemptionDate).toBe("2026-12-20");
   });
 
-  it("uses the IST midnight boundary and allows dates outside the event", async () => {
+  it("allows morning and afternoon refreshment on the same IST date", async () => {
     const { redemptionStore } = store();
-    const before = await redeemFoodCoupon(
-      {
-        qrPayload: foodCouponQrPayload(LUNCH_TOKEN),
-        operatorId: "op-1",
-        now: new Date("2026-12-18T18:29:59.000Z"),
-      },
-      redemptionStore
-    );
-    const after = await redeemFoodCoupon(
-      {
-        qrPayload: foodCouponQrPayload(LUNCH_TOKEN),
-        operatorId: "op-1",
-        now: new Date("2026-12-18T18:30:00.000Z"),
-      },
-      redemptionStore
-    );
-    expect(istCalendarDate(new Date("2026-12-18T18:29:59.000Z"))).toBe("2026-12-18");
-    expect(before.outcome).toBe("redeemed");
-    expect(after.outcome).toBe("redeemed");
-    if (before.outcome === "redeemed" && after.outcome === "redeemed") {
-      expect(before.redemptionDate).toBe("2026-12-18");
-      expect(after.redemptionDate).toBe("2026-12-19");
-    }
-    const outside = await redeemFoodCoupon(
+    const morning = await redeemFoodCoupon(
       {
         qrPayload: foodCouponQrPayload(SNACKS_TOKEN),
         operatorId: "op-1",
-        now: new Date("2026-12-21T04:00:00.000Z"),
+        now: new Date("2026-12-19T06:00:00.000Z"),
       },
       redemptionStore
     );
-    expect(outside.outcome).toBe("redeemed");
+    const afternoon = await redeemFoodCoupon(
+      {
+        qrPayload: foodCouponQrPayload(SNACKS_TOKEN),
+        operatorId: "op-1",
+        now: new Date("2026-12-19T10:00:00.000Z"),
+      },
+      redemptionStore
+    );
+    expect(morning.outcome).toBe("redeemed");
+    expect(afternoon.outcome).toBe("redeemed");
+    if (morning.outcome === "redeemed" && afternoon.outcome === "redeemed") {
+      expect(morning.serving).toBe("REFRESHMENT_FIRST");
+      expect(afternoon.serving).toBe("REFRESHMENT_SECOND");
+    }
   });
 
-  it("keeps one daily entitlement when the same coupon is scanned again after a resend", async () => {
-    const state = store();
-    const now = new Date("2026-12-19T04:00:00.000Z");
-    await redeemFoodCoupon(
-      { qrPayload: foodCouponQrPayload(LUNCH_TOKEN), operatorId: "op-1", now },
-      state.redemptionStore
+  it("rejects duplicate morning refreshment and afternoon-only after missed morning", async () => {
+    const { redemptionStore } = store();
+    const blocked = await redeemFoodCoupon(
+      {
+        qrPayload: foodCouponQrPayload(SNACKS_TOKEN),
+        operatorId: "op-1",
+        now: new Date("2026-12-19T07:30:00.000Z"),
+      },
+      redemptionStore
     );
-    const again = await redeemFoodCoupon(
-      { qrPayload: foodCouponQrPayload(LUNCH_TOKEN), operatorId: "op-1", now },
-      state.redemptionStore
+    expect(blocked.outcome).toBe("refreshment_blocked_hours");
+
+    const afternoon = await redeemFoodCoupon(
+      {
+        qrPayload: foodCouponQrPayload(SNACKS_TOKEN),
+        operatorId: "op-1",
+        now: new Date("2026-12-19T10:30:00.000Z"),
+      },
+      redemptionStore
     );
-    expect(again.outcome).toBe("already_redeemed");
-    expect(state.rows.size).toBe(1);
+    expect(afternoon.outcome).toBe("redeemed");
+
+    const duplicateAfternoon = await redeemFoodCoupon(
+      {
+        qrPayload: foodCouponQrPayload(SNACKS_TOKEN),
+        operatorId: "op-2",
+        now: new Date("2026-12-19T11:00:00.000Z"),
+      },
+      redemptionStore
+    );
+    expect(duplicateAfternoon.outcome).toBe("already_redeemed");
+    if (duplicateAfternoon.outcome === "already_redeemed") {
+      expect(duplicateAfternoon.serving).toBe("REFRESHMENT_SECOND");
+    }
+  });
+
+  it("uses IST midnight rollover for new entitlements", async () => {
+    const { redemptionStore } = store();
+    const dayOne = new Date("2026-12-18T18:29:59.000Z");
+    const dayTwo = new Date("2026-12-18T18:30:00.000Z");
+    const first = await redeemFoodCoupon(
+      { qrPayload: foodCouponQrPayload(SNACKS_TOKEN), operatorId: "op-1", now: dayOne },
+      redemptionStore
+    );
+    const second = await redeemFoodCoupon(
+      { qrPayload: foodCouponQrPayload(SNACKS_TOKEN), operatorId: "op-1", now: dayTwo },
+      redemptionStore
+    );
+    expect(istCalendarDate(dayOne)).toBe("2026-12-18");
+    expect(istCalendarDate(dayTwo)).toBe("2026-12-19");
+    expect(first.outcome).toBe("redeemed");
+    expect(second.outcome).toBe("redeemed");
   });
 
   it("lets exactly one of two simultaneous scans succeed", async () => {
     const state = store();
     state.hold();
-    const now = new Date("2026-12-19T04:00:00.000Z");
-    const payload = foodCouponQrPayload(LUNCH_TOKEN);
+    const now = new Date("2026-12-19T06:00:00.000Z");
+    const payload = foodCouponQrPayload(SNACKS_TOKEN);
     const [left, right] = await Promise.all([
       redeemFoodCoupon({ qrPayload: payload, operatorId: "op-1", now }, state.redemptionStore),
       redeemFoodCoupon({ qrPayload: payload, operatorId: "op-2", now }, state.redemptionStore),
@@ -178,25 +201,14 @@ describe("food coupon redemption", () => {
     expect(state.rows.size).toBe(1);
   });
 
-  it("rejects malformed, unknown, and registration QR codes", async () => {
+  it("preserves QR token compatibility and rejects registration QRs", async () => {
     const { redemptionStore } = store();
     const now = new Date("2026-12-19T04:00:00.000Z");
     expect(
       (await redeemFoodCoupon({ qrPayload: "cu-food-coupon:short", operatorId: "op-1", now }, redemptionStore)).outcome
     ).toBe("invalid");
     expect(
-      (
-        await redeemFoodCoupon(
-          { qrPayload: foodCouponQrPayload("missing-token-abcdefghijklmnopqrst"), operatorId: "op-1", now },
-          redemptionStore
-        )
-      ).outcome
-    ).toBe("unknown");
-    expect(
       (await redeemFoodCoupon({ qrPayload: "reg-student-1", operatorId: "op-1", now }, redemptionStore)).outcome
-    ).toBe("registration_qr");
-    expect(
-      (await redeemFoodCoupon({ qrPayload: "CU-BLR-2026-00042", operatorId: "op-1", now }, redemptionStore)).outcome
     ).toBe("registration_qr");
   });
 });

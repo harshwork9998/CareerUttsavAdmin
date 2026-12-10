@@ -40,7 +40,7 @@ function harness() {
   });
   let recipientsIssued = 0;
   const rendered: string[] = [];
-  const sent: { couponType: string; mediaId: string; recipientName: string }[] = [];
+  const sent: { couponType: string; mediaId: string }[] = [];
   let failSnacks = false;
   let clock = new Date("2026-11-30T10:00:00.000Z");
   let releaseUpload: (() => void) | null = null;
@@ -187,7 +187,6 @@ describe("coupon WhatsApp dispatch", () => {
     );
     expect(result.results).toHaveLength(1);
     expect(sent.map((message) => message.couponType)).toEqual(["lunch", "snacks"]);
-    expect(sent[0]?.recipientName).toBe("Asha Rao");
     expect(rows.get("lunch")?.deliveryStatus).toBe("ACCEPTED");
     expect(rows.get("snacks")?.deliveryStatus).toBe("ACCEPTED");
     expect(rows.get("lunch")?.token).toBe(LUNCH_TOKEN);

@@ -1,0 +1,985 @@
+// CareerUttsavAdmin — Prisma 7 V1 schema (definition only; not migrated yet)
+
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Enums ───────────────────────────────────────────────────────────────────
+
+enum EventStatus {
+  Draft
+  Published
+  Live
+  Completed
+  Archived
+}
+
+enum RegistrationKind {
+  student
+  school
+  partner_registration
+  student_ambassador
+}
+
+enum RegistrationStatus {
+  Confirmed
+  CheckedIn @map("Checked In")
+}
+
+enum PaymentStatus {
+  Paid
+  Pending
+  Waived
+}
+
+enum RegistrationSource {
+  WHATSAPP
+  WEBSITE
+  DIRECT_ENTRY
+  TELEPHONY
+  UNKNOWN
+}
+
+enum RegistrationAttemptSource {
+  WHATSAPP
+  WEBSITE
+  TELEPHONY
+}
+
+enum RegistrationAttemptStatus {
+  IN_PROGRESS
+  COMPLETED
+  ABANDONED
+}
+
+enum RegistrationAttemptStep {
+  WELCOME
+  STARTED
+  NAME
+  EMAIL
+  CLASS
+  GENDER
+  BOARD
+  STREAM
+  SCHOOL_COLLEGE
+  CITY
+  SEMINAR_SELECTION
+  FINISH_REGISTRATION
+  YOU
+  ACADEMICS
+  INTERESTS
+}
+
+enum Gender {
+  Male
+  Female
+  Other
+}
+
+// ─── Events ──────────────────────────────────────────────────────────────────
+
+model Event {
+  id                   String      @id
+  title                String
+  slug                 String
+  description          String
+  shortDescription     String?
+  status               EventStatus
+  venue                String
+  address              String
+  city                 String
+  state                String
+  pincode              String
+  startDate            String
+  endDate              String
+  startTime            String
+  endTime              String
+  hallCount            Int
+  registrationDeadline DateTime
+  maxCapacity          Int
+  /// Stored operational counter — do not recalculate from registration row count.
+  registrationCount    Int
+  /// Stored operational counter — do not recalculate from registration row count.
+  checkInCount         Int
+  bannerImage          String?
+  isFeatured           Boolean
+  tags                 String[]
+  createdBy            String
+  createdAt            DateTime
+  updatedAt            DateTime
+
+  seminars                 Seminar[]
+  registrations            Registration[]
+  partnerEventLinks        PartnerEventLink[]
+  partnerEventPartnerships PartnerEventPartnership[]
+  seminarSessionRosters    SeminarSessionRoster[]
+  registrationAttempts            RegistrationAttempt[]
+  partialRegistrationRemarks      PartialRegistrationRemark[]
+  partialRegistrationDismissals   PartialRegistrationDismissal[]
+
+  @@map("events")
+}
+
+// ─── Seminars ────────────────────────────────────────────────────────────────
+
+model Seminar {
+  id            String @id
+  eventId       String
+  title         String
+  date          String?
+  startTime     String?
+  endTime       String?
+  panelistSlots Int?
+  hall          Int?
+
+  event                         Event                          @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  registrationSeminars          RegistrationSeminar[]
+  partnerSeminarSlotAssignments PartnerSeminarSlotAssignment[]
+  seminarSessionRoster          SeminarSessionRoster?
+
+  @@unique([id, eventId])
+  @@index([eventId])
+  @@map("seminars")
+}
+
+// ─── Seminar session speaker rosters (Admin-managed stage programming) ───────
+
+model SeminarSessionRoster {
+  eventId    String
+  seminarId  String
+  /// Moderator speaker JSON, or null when unset.
+  moderator  Json?
+  /// Ordered panelist speaker JSON array — order is meaningful.
+  panelists  Json     @default("[]")
+  topicBrief String?
+  notes      String?
+  updatedAt  DateTime
+
+  event   Event   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  seminar Seminar @relation(fields: [seminarId, eventId], references: [id, eventId], onDelete: Cascade)
+
+  @@id([eventId, seminarId])
+  @@unique([seminarId, eventId])
+  @@index([seminarId])
+  @@map("seminar_session_rosters")
+}
+
+// ─── Registrations ───────────────────────────────────────────────────────────
+
+model Registration {
+  id                 String             @id
+  registrationNumber String             @unique
+  kind               RegistrationKind
+  /// Where the student registration was completed. Non-students stay UNKNOWN.
+  source             RegistrationSource @default(UNKNOWN)
+  eventId            String
+  eventTitle         String
+  status             RegistrationStatus
+  paymentStatus      PaymentStatus
+  registeredAt       DateTime
+  updatedAt          DateTime
+  amount             Decimal?           @db.Decimal(12, 2)
+  checkInTime        DateTime?
+
+  // Student fields
+  studentName      String?
+  email            String?
+  phone            String?
+  parentPhone      String?
+  college          String?
+  classLabel       String?
+  interestedStream String?
+  board            String?
+  gender           Gender?
+  city             String?
+  state            String?
+  course           String?
+  year             String?
+  emailNormalized  String?
+  phoneLast10      String?
+
+  /// Marketing snapshot — not derived from live config after completion.
+  leadSource                String?
+  leadSubSource             String?
+  /// Internal placement code used at registration time (diagnostics).
+  attributionTrackingCode   String?
+
+  // School fields
+  schoolContactName   String?
+  schoolName          String?
+  schoolCity          String?
+  schoolContactNumber       String?
+  schoolContactPhoneLast10  String?
+  schoolContactEmail        String?
+
+  // Exhibitor / partner registration fields (public registration, not Partner Portal)
+  partnerRegContactName     String?
+  partnerRegInstitutionName String?
+  partnerRegCity            String?
+  partnerRegContactNumber       String?
+  partnerRegContactPhoneLast10  String?
+  partnerRegContactEmail        String?
+  /// When set, row is exempt from per-category unique phone index (approved legacy duplicate pair).
+  legacyCategoryPhoneDuplicateGroupId String?
+
+  // Student ambassador fields
+  ambassadorName          String?
+  ambassadorClass         String?
+  ambassadorSchoolCollege String?
+  ambassadorAge           Int?
+  ambassadorPhone         String?
+  ambassadorPhoneLast10   String?
+  ambassadorEmail         String?
+
+  event                 Event                              @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  registrationSeminars  RegistrationSeminar[]
+  attendances           RegistrationAttendance[]
+  whatsAppConversation  WhatsAppRegistrationConversation?
+  registrationAttempts  RegistrationAttempt[]
+
+  @@unique([eventId, emailNormalized])
+  @@unique([eventId, phoneLast10])
+  @@index([eventId])
+  @@index([kind])
+  @@index([eventId, kind])
+  @@index([leadSource])
+  @@index([leadSubSource])
+  @@index([eventId, schoolContactPhoneLast10])
+  @@index([eventId, partnerRegContactPhoneLast10])
+  @@index([eventId, ambassadorPhoneLast10])
+  @@index([legacyCategoryPhoneDuplicateGroupId])
+  @@map("registrations")
+}
+
+/// One successful gate check-in per registration per Asia/Kolkata calendar date.
+model RegistrationAttendance {
+  id             String   @id
+  registrationId String
+  /// IST calendar date, stored as a date (not a device timestamp).
+  attendanceDate DateTime @db.Date
+  checkedInAt    DateTime
+  operatorId     String?
+
+  registration Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  operator     AdminUser?   @relation(fields: [operatorId], references: [id], onDelete: SetNull)
+
+  @@unique([registrationId, attendanceDate])
+  @@index([attendanceDate])
+  @@map("registration_attendances")
+}
+
+/// Per event/category/phone cap on concurrent duplicate rows (default 1; legacy pairs may be 2).
+model RegistrationCategoryPhoneDuplicateAllowance {
+  eventId     String
+  kind        RegistrationKind
+  phoneLast10 String
+  maxRows     Int              @default(1)
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+
+  @@id([eventId, kind, phoneLast10])
+  @@map("registration_category_phone_duplicate_allowances")
+}
+
+// ─── Registration ↔ Seminar interests ────────────────────────────────────────
+
+model RegistrationSeminar {
+  id             String  @id
+  registrationId String
+  seminarId      String?
+  seminarTitle   String
+
+  registration Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  seminar      Seminar?     @relation(fields: [seminarId], references: [id], onDelete: SetNull)
+
+  @@unique([registrationId, seminarTitle])
+  @@index([registrationId])
+  @@index([seminarId])
+  @@map("registration_seminars")
+}
+
+// ─── Registration number counters (global by prefix) ─────────────────────────
+
+// Partial registration progress. Completed registrations stay in Registration.
+// One current IN_PROGRESS row per event + source + phone is enforced by a
+// partial unique index in SQL and by the attempt service. Historical
+// ABANDONED / COMPLETED rows for the same phone are allowed.
+
+model RegistrationAttempt {
+  id                       String                      @id
+  eventId                  String
+  source                   RegistrationAttemptSource
+  status                   RegistrationAttemptStatus
+  phone                    String
+  phoneLast10              String?
+  email                    String?
+  emailNormalized          String?
+  name                     String?
+  classLabel               String?
+  gender                   Gender?
+  board                    String?
+  interestedStream         String?
+  college                  String?
+  city                     String?
+  seminarInterests         String[]                    @default([])
+  attributionTrackingCode  String?
+  lastStep                 RegistrationAttemptStep
+  startedAt                DateTime
+  lastActivityAt           DateTime
+  completedAt              DateTime?
+  completedRegistrationId  String?
+  whatsappWaId             String?
+  createdAt                DateTime                    @default(now())
+  updatedAt                DateTime                    @updatedAt
+
+  event                  Event           @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  completedRegistration  Registration?   @relation(fields: [completedRegistrationId], references: [id], onDelete: SetNull)
+  whatsappConversation   WhatsAppRegistrationConversation?
+
+  @@index([eventId, status])
+  @@index([eventId, source, phoneLast10])
+  @@index([emailNormalized])
+  @@index([whatsappWaId])
+  @@index([completedRegistrationId])
+  @@map("registration_attempts")
+}
+
+/// Outreach notes for consolidated partial registrations (event + phone identity).
+model PartialRegistrationRemark {
+  eventId     String
+  phoneLast10 String
+  remarks     String   @default("")
+  updatedAt   DateTime @updatedAt
+  updatedById String?
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([eventId, phoneLast10])
+  @@map("partial_registration_remarks")
+}
+
+/// Superuser dismissal hides consolidated partials until a newer attempt starts.
+model PartialRegistrationDismissal {
+  eventId       String
+  phoneLast10   String
+  dismissedAt   DateTime
+  dismissedById String?
+
+  event Event @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([eventId, phoneLast10])
+  @@map("partial_registration_dismissals")
+}
+
+/// Idempotent Exotel missed-call Passthru receipts (CallSid primary key).
+model ExotelMissedCallReceipt {
+  callSid     String   @id
+  phoneLast10 String?
+  processedAt DateTime @default(now())
+
+  @@map("exotel_missed_call_receipts")
+}
+
+model RegistrationNumberCounter {
+  prefix    String   @id
+  nextValue Int
+  updatedAt DateTime
+
+  @@map("registration_number_counters")
+}
+
+// ─── SPOCs (relationship managers) ───────────────────────────────────────────
+
+model Spoc {
+  id              String   @id
+  name            String
+  organization    String
+  phone           String
+  email           String
+  emailNormalized String   @unique
+  createdAt       DateTime
+  updatedAt       DateTime
+
+  partners                    Partner[]                         @relation("PartnerRelationshipSpoc")
+  adminUser                     AdminUser?
+  relationshipOwnerFollowUpDigests RelationshipOwnerFollowUpDigest[]
+
+  @@index([organization])
+  @@map("spocs")
+}
+
+// ─── Partners (sales + portal) ───────────────────────────────────────────────
+
+model Partner {
+  id    String @id
+  name  String
+  city  String @default("")
+  state String @default("")
+  stage String
+
+  primaryContact   Json
+  secondaryContact Json
+
+  relationshipOrganization String  @default("")
+  relationshipManagerName  String  @default("")
+  relationshipManagerPhone String  @default("")
+  relationshipManagerEmail String  @default("")
+  relationshipSpocId       String?
+  relationshipSpoc         Spoc?   @relation("PartnerRelationshipSpoc", fields: [relationshipSpocId], references: [id], onDelete: SetNull)
+
+  stageRemarks Json @default("[]")
+  meetings     Json @default("[]")
+
+  contactedAt         String?
+  contactedNotes      String?
+  meetingAt           String?
+  meetingNotes        String?
+  notProceedingAt     String?
+  notProceedingReason String?
+
+  sponsorshipTier         String?
+  sponsorshipNotes        String?
+  /// Legacy flat deliverable checklist when eventPartnerships was not used.
+  legacyDeliverables      Json?
+  deliverablesConfirmedAt DateTime?
+  seminarSlotsConfirmedAt DateTime?
+
+  totalAmount            Decimal?  @db.Decimal(12, 2)
+  discountAmount         Decimal?  @db.Decimal(12, 2)
+  netAmount              Decimal?  @db.Decimal(12, 2)
+  commercialsConfirmedAt DateTime?
+
+  portalLogin                   String?
+  portalLoginNormalized         String?   @unique
+  portalInviteEmail             String?
+  portalInviteEmailNormalized   String?   @unique
+  portalPasswordHash            String?
+  portalAuthVersion             Int       @default(0)
+  portalPasswordChangedAt       DateTime?
+  portalPasswordPromptSkippedAt DateTime?
+  portalInviteSentAt            DateTime?
+  /// Explicit portal login switch. Stage is not an access control.
+  portalAccessEnabled           Boolean   @default(false)
+
+  passwordResetTokens PartnerPasswordResetToken[]
+  communicationLogs   PartnerCommunicationLog[]
+
+  portalDocuments       Json?
+  portalFasciaName      String?
+  portalWebsiteUrl      String?
+  portalSmsContent      String?
+  portalSeminarSpeakers Json?
+  portalRepresentatives Json?
+
+  createdAt DateTime
+  updatedAt DateTime
+
+  eventLinks        PartnerEventLink[]
+  eventPartnerships PartnerEventPartnership[]
+
+  @@index([stage])
+  @@index([relationshipSpocId])
+  @@map("partners")
+}
+
+model PartnerPasswordResetToken {
+  id        String    @id @default(cuid())
+  partnerId String
+  tokenHash String    @unique
+  createdAt DateTime  @default(now())
+  expiresAt DateTime
+  usedAt    DateTime?
+  partner   Partner   @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@index([partnerId])
+  @@index([expiresAt])
+  @@map("partner_password_reset_tokens")
+}
+
+model PartnerEventLink {
+  partnerId String
+  eventId   String
+
+  partner Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  event   Event   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  @@id([partnerId, eventId])
+  @@index([eventId])
+  @@map("partner_event_links")
+}
+
+model PartnerEventPartnership {
+  id               String  @id
+  partnerId        String
+  eventId          String
+  sponsorshipTier  String?
+  customTierLabel  String?
+  deliverables            Json @default("[]")
+  seminarSlotCount        Int  @default(0)
+  /// Admin-owned count of on-ground event representative forms for this partner.
+  representativeSlotCount Int  @default(0)
+  /// Last successful partner-originated change to submission data for this event.
+  partnerPortalLastActivityAt DateTime?
+
+  partner Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+  event   Event   @relation(fields: [eventId], references: [id], onDelete: Cascade)
+
+  seminarSlotAssignments PartnerSeminarSlotAssignment[]
+  stallAllocations       PartnerEventStallAllocation[]
+
+  @@unique([partnerId, eventId])
+  @@index([eventId])
+  @@map("partner_event_partnerships")
+}
+
+model PartnerEventStallAllocation {
+  id              String @id
+  partnershipId   String @map("partnership_id")
+  eventId         String @map("event_id")
+  identifier      String
+  identifierKey   String @map("identifier_key")
+  stallSizeOption String? @map("stall_size_option")
+  sortOrder       Int    @default(0) @map("sort_order")
+
+  partnership PartnerEventPartnership @relation(fields: [partnershipId], references: [id], onDelete: Cascade)
+
+  @@unique([eventId, identifierKey])
+  @@unique([partnershipId, identifierKey])
+  @@index([partnershipId])
+  @@map("partner_event_stall_allocations")
+}
+
+model PartnerSeminarSlotAssignment {
+  id            String  @id
+  partnershipId String
+  seminarId     String
+  slots         Int
+  seminarTitle  String?
+  /// Null while the partner has selected this topic but not confirmed it.
+  confirmedAt   DateTime?
+
+  partnership PartnerEventPartnership @relation(fields: [partnershipId], references: [id], onDelete: Cascade)
+  seminar     Seminar                 @relation(fields: [seminarId], references: [id], onDelete: Restrict)
+
+  @@unique([partnershipId, seminarId])
+  @@index([seminarId])
+  @@map("partner_seminar_slot_assignments")
+}
+
+model PartnerCommunicationLog {
+  id                 String   @id
+  partnerId          String
+  eventPartnershipId String?
+  eventId            String?
+  communicationType  String
+  triggerType        String
+  sentAt             DateTime
+  outcome            String
+  /// Address the message was accepted for. Not updated if the partner email changes later.
+  recipientEmail     String   @default("")
+  messageId          String?
+  metadata           Json?
+  createdAt          DateTime @default(now())
+
+  partner Partner @relation(fields: [partnerId], references: [id], onDelete: Cascade)
+
+  @@index([partnerId, communicationType])
+  @@index([partnerId, eventId, sentAt])
+  @@map("partner_communication_logs")
+}
+
+// ─── Admin users / auth ──────────────────────────────────────────────────────
+
+enum AdminUserStatus {
+  Active
+  Inactive
+  Suspended
+  PendingApproval @map("Pending Approval")
+  Rejected
+}
+
+enum AdminRole {
+  user
+  superuser
+  gate_operator
+  food_operator
+}
+
+enum CouponMealType {
+  LUNCH
+  SNACKS
+}
+
+enum CouponDeliveryStatus {
+  NOT_SENT
+  SENDING
+  ACCEPTED
+  DELIVERED
+  FAILED
+  SENT
+}
+
+model AdminUser {
+  id                  String                  @id
+  name                String
+  email               String                  @unique
+  phone               String?
+  avatar              String?
+  role                AdminRole
+  roleId              String
+  status              AdminUserStatus
+  department          String?
+  passwordHash        String
+  authVersion         Int                     @default(0)
+  lastLogin           DateTime?
+  relationshipSpocId  String?                 @unique
+  createdAt           DateTime
+  updatedAt           DateTime
+  passwordResetTokens AdminPasswordResetToken[]
+  relationshipSpoc    Spoc?                   @relation(fields: [relationshipSpocId], references: [id], onDelete: SetNull)
+  registrationAttendances  RegistrationAttendance[]
+  couponRedemptions        CouponRedemption[]
+  whatsAppCampaigns        WhatsAppCampaign[]
+  whatsAppCampaignsDeleted WhatsAppCampaign[] @relation("WhatsAppCampaignDeletedBy")
+
+  @@index([role])
+  @@index([status])
+  @@index([relationshipSpocId])
+  @@map("admin_users")
+}
+
+enum RelationshipOwnerFollowUpDigestStatus {
+  PENDING
+  SENT
+  FAILED
+  SKIPPED
+}
+
+model RelationshipOwnerFollowUpDigest {
+  id              String                                @id @default(cuid())
+  ownerSpocId     String
+  digestDate      String
+  recipientPhone  String
+  itemCount       Int
+  templateName    String
+  status          RelationshipOwnerFollowUpDigestStatus
+  messageId       String?
+  attemptedAt     DateTime
+  sentAt          DateTime?
+  errorCode       String?
+  errorMessage    String?
+  skipReason      String?
+  createdAt       DateTime                              @default(now())
+  updatedAt       DateTime                              @updatedAt
+
+  ownerSpoc Spoc @relation(fields: [ownerSpocId], references: [id], onDelete: Cascade)
+
+  @@unique([ownerSpocId, digestDate])
+  @@index([digestDate])
+  @@map("relationship_owner_follow_up_digests")
+}
+
+model AdminPasswordResetToken {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user AdminUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("admin_password_reset_tokens")
+}
+
+// ─── WhatsApp registration conversations (temporary workflow state) ───────────
+
+enum WhatsAppConversationStatus {
+  ACTIVE
+  READY_TO_REGISTER
+  COMPLETED
+  CANCELLED
+}
+
+enum WhatsAppConversationStep {
+  AWAITING_START
+  AWAITING_NAME
+  AWAITING_EMAIL
+  AWAITING_CLASS
+  AWAITING_GENDER
+  AWAITING_BOARD
+  AWAITING_STREAM
+  AWAITING_COLLEGE
+  AWAITING_CITY
+  AWAITING_SEMINARS
+  AWAITING_SEMINAR_FINISH
+  READY_TO_REGISTER
+  COMPLETED
+  CANCELLED
+}
+
+enum WhatsAppPostRegistrationTriggerKind {
+  INSTAGRAM
+  CHANNEL_INVITE
+  PARENT_INVITE
+  FRIEND_INVITE
+}
+
+enum WhatsAppPostRegistrationTriggerStatus {
+  PENDING
+  CLAIMED
+  SENT
+  CANCELLED
+}
+
+model WhatsAppRegistrationConversation {
+  id                 String                     @id @default(cuid())
+  waId               String                     @unique
+  status             WhatsAppConversationStatus @default(ACTIVE)
+  currentStep        WhatsAppConversationStep   @default(AWAITING_START)
+  studentName        String?
+  email              String?
+  classLabel         String?
+  gender             Gender?
+  board              String?
+  interestedStream   String?
+  college            String?
+  city               String?
+  selectedSeminarIds Json                       @default("[]")
+  completedRegistrationId String?               @unique
+  registrationAttemptId  String?               @unique
+  attributionTrackingCode String?
+  leadSource             String?
+  leadSubSource          String?
+  lastInboundAt          DateTime?
+  /// Set only after Meta accepts the registration entry-pass QR MEDIA send.
+  postRegistrationEntryPassDeliveredAt DateTime?
+  highestReminderStageSent Int                @default(0)
+  lastReminderAttemptAt  DateTime?
+  createdAt          DateTime                   @default(now())
+  updatedAt          DateTime                   @updatedAt
+  expiresAt          DateTime
+
+  completedRegistration Registration?       @relation(fields: [completedRegistrationId], references: [id], onDelete: SetNull)
+  registrationAttempt   RegistrationAttempt? @relation(fields: [registrationAttemptId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+  @@index([expiresAt])
+  @@index([postRegistrationEntryPassDeliveredAt])
+  @@map("whatsapp_registration_conversations")
+}
+
+model WhatsAppPostRegistrationTrigger {
+  id             String                                 @id @default(cuid())
+  waId           String
+  registrationId String
+  kind           WhatsAppPostRegistrationTriggerKind
+  dueAt          DateTime
+  status         WhatsAppPostRegistrationTriggerStatus @default(PENDING)
+  claimedAt      DateTime?
+  sentAt         DateTime?
+  attemptCount   Int                                    @default(0)
+  lastError      String?
+  createdAt      DateTime                               @default(now())
+  updatedAt      DateTime                               @updatedAt
+
+  @@unique([registrationId, kind])
+  @@index([status, dueAt])
+  @@map("whatsapp_post_registration_triggers")
+}
+
+model WhatsAppInboundMessage {
+  id          String    @id @default(cuid())
+  messageId   String    @unique
+  waId        String
+  messageType String
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+
+  @@index([waId])
+  @@map("whatsapp_inbound_messages")
+}
+
+// ─── WhatsApp bulk campaigns (marketing template sends) ───────────────────────
+
+enum WhatsAppCampaignStatus {
+  DRAFT
+  RUNNING
+  PAUSED
+  COMPLETED
+  CANCELLED
+}
+
+enum WhatsAppCampaignRecipientStatus {
+  INVALID
+  DUPLICATE
+  OPTED_OUT
+  SKIPPED
+  PENDING
+  CLAIMED
+  NEEDS_REVIEW
+  SIMULATED
+  ACCEPTED
+  SENT
+  DELIVERED
+  READ
+  FAILED
+  UNKNOWN
+}
+
+model WhatsAppCampaign {
+  id                  String                 @id @default(cuid())
+  name                String
+  status              WhatsAppCampaignStatus @default(DRAFT)
+  templateName        String?
+  templateLanguage    String?
+  /// Snapshot of template components from Meta for preview / validation.
+  templateSnapshot    Json?
+  /// Variable mapping: body/header static values and column names.
+  variableMapping     Json?
+  consentConfirmedAt  DateTime?
+  consentConfirmedBy  String?
+  createdByAdminId    String
+  startedAt           DateTime?
+  completedAt         DateTime?
+  pausedAt            DateTime?
+  sendDelayMs         Int                    @default(400)
+  batchSize           Int                    @default(25)
+  testRecipientWaId   String?
+  deletedAt           DateTime?
+  deletedByAdminId    String?
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+
+  createdBy AdminUser               @relation(fields: [createdByAdminId], references: [id], onDelete: Restrict)
+  deletedBy AdminUser?              @relation("WhatsAppCampaignDeletedBy", fields: [deletedByAdminId], references: [id], onDelete: SetNull)
+  recipients WhatsAppCampaignRecipient[]
+
+  @@index([status])
+  @@index([createdAt])
+  @@index([deletedAt])
+  @@map("whatsapp_campaigns")
+}
+
+model WhatsAppCampaignRecipient {
+  id            String                          @id @default(cuid())
+  campaignId    String
+  waId          String
+  phoneLast10   String
+  rowNumber     Int?
+  rowData       Json?
+  status        WhatsAppCampaignRecipientStatus @default(PENDING)
+  metaMessageId String?
+  attemptCount  Int                             @default(0)
+  claimedAt     DateTime?
+  /// Set immediately before a Meta send is attempted; never return to PENDING after this.
+  submissionStartedAt DateTime?
+  acceptedAt    DateTime?
+  sentAt        DateTime?
+  deliveredAt   DateTime?
+  readAt        DateTime?
+  failedAt      DateTime?
+  skipReason    String?
+  lastError     String?
+  createdAt     DateTime                        @default(now())
+  updatedAt     DateTime                        @updatedAt
+
+  campaign WhatsAppCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, waId])
+  @@unique([metaMessageId])
+  @@index([campaignId, status])
+  @@index([waId])
+  @@map("whatsapp_campaign_recipients")
+}
+
+model WhatsAppSuppression {
+  id          String   @id @default(cuid())
+  phoneLast10 String   @unique
+  waId        String?
+  reason      String
+  source      String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([waId])
+  @@map("whatsapp_suppressions")
+}
+
+// ─── Food coupons (one lunch + one snacks coupon per mobile) ────────────────
+
+model CouponEmployee {
+  id           String   @id
+  eventId      String
+  name         String
+  designation  String
+  institution  String
+  mobileNumber String
+  mobileLast10 String
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([eventId, mobileLast10])
+  @@index([eventId])
+  @@map("coupon_employees")
+}
+
+model CouponRecipient {
+  id               String   @id
+  eventId          String
+  mobileLast10     String
+  recipientName    String
+  designation      String?
+  institution      String
+  sourceKind       String
+  sourcePartnerId  String?
+  sourceEmployeeId String?
+  issuedAt         DateTime @default(now())
+  coupons          Coupon[]
+
+  @@unique([eventId, mobileLast10])
+  @@map("coupon_recipients")
+}
+
+model Coupon {
+  id             String               @id
+  recipientId    String
+  recipient      CouponRecipient      @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+  mealType       CouponMealType
+  token          String               @unique
+  deliveryStatus CouponDeliveryStatus @default(NOT_SENT)
+  metaMessageId  String?              @unique
+  dispatchKind   String?
+  sendClaimedAt  DateTime?
+  acceptedAt     DateTime?
+  deliveredAt    DateTime?
+  failedAt       DateTime?
+  lastError      String?
+  issuedAt       DateTime             @default(now())
+  redemptions    CouponRedemption[]
+
+  @@unique([recipientId, mealType])
+  @@map("coupons")
+}
+
+model CouponRedemption {
+  id         String    @id
+  couponId   String
+  coupon     Coupon    @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  redeemedOn DateTime  @db.Date
+  redeemedAt DateTime
+  operatorId String?
+  operator   AdminUser? @relation(fields: [operatorId], references: [id], onDelete: SetNull)
+
+  @@unique([couponId, redeemedOn])
+  @@index([redeemedOn])
+  @@map("coupon_redemptions")
+}
+

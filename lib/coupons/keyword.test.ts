@@ -18,9 +18,10 @@ describe("food coupon delivery status", () => {
 });
 
 describe("food coupon keywords", () => {
-  it("accepts exact lunch and snacks after trimming", () => {
+  it("accepts lunch, snack, and snacks after trimming", () => {
     expect(parseFoodCouponKeyword("  LUNCH ")).toBe("lunch");
     expect(parseFoodCouponKeyword("Snacks")).toBe("snacks");
+    expect(parseFoodCouponKeyword(" SNACK ")).toBe("snacks");
     expect(parseFoodCouponKeyword("lunch please")).toBeNull();
     expect(parseFoodCouponKeyword("give me my qr")).toBeNull();
   });

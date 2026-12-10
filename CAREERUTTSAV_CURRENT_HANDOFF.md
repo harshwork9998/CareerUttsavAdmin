@@ -27,6 +27,7 @@ No credentials, connection strings, private keys, or secret values belong in thi
 | **Prisma / Next / Node** | Prisma 7.9.1, Next.js 15.5.20, Linux Node 20.19.6. |
 | **Upcoming event** | Career Uttsav Bengaluru 2026, `evt-001`, 19–20 December 2026. Do not infer public opening hours from the seminar schedule. |
 | **Seminar dashboard reporting** | **IMPLEMENTED locally (not tested/deployed in this pass).** Production read-only diagnostic on Admin `c8427bb63529337fd549e2aa391aa3302489a969` confirmed **679** `evt-001` student registrations, **zero unexplained residual** on all 14 seminars. Root cause: dashboard cards used preference-row rollup (`buildBySeminar` → `buildCurrentCatalogueSeminarRows` with pre-canonical keys) while the modal used `seminarTitlesMatch`. Correction unifies on `registrationInterestReportingCategories` / `buildCurrentSeminarInterestItems`, canonical modal filters, Bangalore/Bengaluru city normalisation, `Unknown` city bucket, and demographic `Unknown` buckets. Reference baseline (snapshot, not hardcoded): sem-2026-01 card **182**, modal **71** before fix — both should read **182** canonical after deploy. Historical Funding separate: **66**. |
+| **Food coupon upgrade (Lunch Lounge / Refreshment Pass)** | **FROZEN artwork; VERIFIED locally (not deployed).** Immutable **1600×1600** bases + `coupon-layout.json` (SHA-256 lunch `6283bbf0…028a`, refreshment `afb68833…8a440`); `assertCouponArtworkAvailable` checks **both** LUNCH and SNACKS bases; **no further visual changes**. **10 Dec release-readiness verification (disposable PG `career_uttsav_batch1_test` only):** coupon-targeted vitest **67/67**; full vitest **1614 passed, 13 skipped** (231 files); `tsc --noEmit` OK; `prisma validate` OK; `prisma migrate status` **34 migrations, up to date**; `npm run build` OK. **Pending on production:** three migrations not on live ledger at baseline **`151a607`**; operator EC2 read-only preflight (§1.2); Meta templates; commit + coordinated cutover. **Disposable-only ledger drift:** migration `20261210180000` file checksum `dec6d33c…` ≠ disposable applied `e92232de…` (SQL edited after apply); `111000`/`111001` match; **do not hand-edit `_prisma_migrations`**; production fresh `migrate deploy` records current files; `11100100` corrects IST if needed. Details §1.2. |
 | **Social media lead attribution (`SOCIAL26`)** | **VERIFIED locally (not deployed).** Registry placement in `lib/lead-attribution/placements.ts`: Lead Source **Social Media**, empty Lead Sub Source, WhatsApp intro *"Hi! I came across Career Uttsav on social media and would like to register."* Public tracking URL: **`https://careeruttsav.in/?ref=SOCIAL26`**. WhatsApp completion uses `registrationAttributionFromEstablishedRecord` (empty sub-source allowed). AUTO-IN26 / AUTO-OUT26 / CABS26 unchanged. **10 Dec verification:** targeted attribution suites **111/111** passed; full `node scripts/run-with-pg-test-env.mjs npx vitest run` **221** files **1580** passed, **13** skipped (2 Exotel/Partner PG files without loopback URLs); `npx tsc --noEmit` passed; `npx prisma validate` passed. QR PNGs regenerated locally (`lead-attribution-qr/SOCIAL26.png`, gitignored). `vitest.config.ts` includes `app/api/public/**/*.test.ts` so public attribution route tests run in CI/local full suite. Disposable DB guard: loopback **`career_uttsav_batch1_test`** via `.env.pg.test.local` only. |
 
 ### 1.1 Seminar reporting — production diagnostic (10 December 2026)
@@ -55,6 +56,97 @@ Funding historical canonical count: **66**.
 **Code status:** unified reporting implemented in `lib/seminar-reporting-membership.ts`, `lib/seminar-analytics-city.ts`, `lib/build-live-seminar-breakdown.ts`, `features/dashboard/student-registration-section.tsx`, `features/dashboard/seminar-program.tsx`. Regression tests added in `lib/seminar-reporting-unified.test.ts`. **Not committed, not deployed, consolidated verification pending.**
 
 **WhatsApp seminar broadcasts** still use `lib/messaging/seminar-registrants.ts` (`seminarTitlesMatch` only) — **not changed** in this batch; align when messaging is separately authorised.
+
+### 1.2 Food coupon release — final readiness (10 December 2026)
+
+**Scope:** Admin repo only. **Production baseline for this batch:** `/var/www/careeruttsav/admin` at **`151a60766de37966f2c992dfc2a3956450a063e4`** (Social Media lead attribution). **No production DB access, migrations, commits, or deploy in this verification pass.**
+
+#### Artwork (frozen)
+
+- Approved bases unchanged on disk; tests assert static pixels outside authorised dynamic regions (`coupon-image.test.ts` 8/8).
+- Sample regeneration + jsQR decode: four filenames under `public/coupons/samples/`.
+- Legacy artwork preparation and reference analyser scripts are retired and excluded from the release.
+
+#### Migration integrity (three pending on production)
+
+| Migration | Role |
+|-----------|------|
+| `20261210180000_coupon_refreshment_serving_slots` | `CouponRedemptionServingSlot` enum; UTC→IST backfill; unique `(couponId, redeemedOn, servingSlot)` |
+| `20261211100000_coupon_employee_soft_delete` | `coupon_employees.deletedAt`; `coupons.revokedAt`; partial unique mobile |
+| `20261211100100_coupon_serving_slot_ist_correction` | Idempotent re-backfill with correct UTC-stored `redeemedAt` → IST |
+
+- **Production:** expect **none** of the three in `_prisma_migrations` until release window.
+- **Disposable `career_uttsav_batch1_test`:** all three **applied**; historical local checksum audit — **only `180000` mismatch** (file updated after disposable apply). Original SQL for ledger `e92232de…` **not recovered** (not in git; naive-IST variants do not match). **Approved resolution without ledger edits:** treat mismatch as **local disposable drift**; production deploy applies **current** `migration.sql` files; `11100100` fixes slot classification if an environment ever ran an older `180000` body.
+- **Historical preservation:** migrations add columns and reclassify `servingSlot`; they do **not** delete `coupon_redemptions` rows. Ambiguous 13:00–14:59 IST snacks → `REFRESHMENT_HISTORICAL_AMBIGUOUS`.
+
+#### Employee deletion + redemption concurrency (**VERIFIED** after row-lock fix)
+
+- Delete: `$transaction` with `SELECT … FOR UPDATE` on active employee, then `deletedAt` + `revokedAt` on employee-issued coupons only (`employee-store.ts`).
+- Redeem: default path runs in one `$transaction`; lock order **employee → coupon** (`FOR UPDATE`) before insert (`createPrismaRedemptionStore` in `redeem.ts`). Delete locks **employee → coupons** in the same order to avoid deadlocks.
+- PG: `employee-delete.pg.integration.test.ts`, `employee-delete-redeem-race.pg.integration.test.ts` (sequential + 20× concurrent stress).
+- Re-add mobile / partner entitlements: unchanged; Admin `requireAdminUser` on employee APIs.
+
+#### Production identity guard
+
+- `lib/server/production-database-guard.ts` — reuses `parseDatabaseUrlSafe` / `assertExpectedDatabaseDestination` from seminar reconciliation tooling.
+- **Approved production:** host `aws-0-ap-southeast-1.pooler.supabase.com`, port `5432`, database `postgres`, Supabase project ref fingerprint SHA-256 `488287d0…d8ba` (ref itself not stored in repo).
+- Rejects: loopback, disposable DB names (`career_uttsav_batch1_test`, replay name, …), K2Fi database names, wrong Supabase project fingerprint.
+
+#### Production read-only preflight (operator on EC2 — NOT RUN by Cursor)
+
+**Standalone inspectable scripts** (transfer + SHA-256 verify before run; **no** `curl | bash`):
+
+```bash
+cd /var/www/careeruttsav/admin
+# Do not export DATABASE_URL — unset if present; credentials load only from .env.local inside TS
+chmod +x scripts/run-production-coupon-release-preflight.sh
+scripts/run-production-coupon-release-preflight.sh
+```
+
+- **Core:** `lib/server/coupons/coupon-release-preflight.ts` — guards use `SHOW …` **`.rows`**; diagnostics include column types **before** timestamp SQL, all-events serving-slot + `redeemedOn` mismatches, global duplicate groups, full migration ledger, baseline **31** vs ledger, release trio absence check, `indexdef`; `current_database()` verified after connect; errors sanitized.
+- **Production entry:** `scripts/production-coupon-release-preflight.ts` — reads `.env.local` only (no shell `DATABASE_URL`); `production-database-guard.ts` unchanged.
+- **Replay test:** `scripts/production-coupon-release-preflight.replay.ts` + `coupon-release-preflight-replay.pg.integration.test.ts` (replay DB only).
+- **EC2 transfer:** `scripts/PRODUCTION_COUPON_PREFLIGHT_TRANSFER.md` (manifest, SHA-256, SCP, isolated `~/cu-coupon-preflight` run).
+
+#### Clean migration replay (**VERIFIED 10 December 2026**)
+
+- **Executed** on loopback **`career_uttsav_coupon_migrate_replay`** only; **`career_uttsav_batch1_test` not modified** (still 34 migrations with known `180000` ledger drift).
+- Driver: `scripts/run-coupon-migration-clean-replay.mjs`; baseline artefact: `scripts/replay-baseline-151a607/` (from `git archive 151a607 prisma`).
+- **Results:** 31 baseline + 3 release = **34** migrations; **34/34** ledger checksums **match** files (`verify-migration-ledger-checksums.mjs`); synthetic `replay-fixture-*` rows preserved; IST slots LUNCH / MORNING / HISTORICAL_AMBIGUOUS / AFTERNOON; `coupon-migration-clean-replay.pg.integration.test.ts` **6/6**; delete/redeem race tests **3/3** on batch1; `npx prisma validate` OK against replay URL.
+- Env: `CAREER_UTTSAV_COUPON_REPLAY_PG_URL` in `.env.pg.test.local` (gitignored).
+
+#### Deployment packaging (release artefact — not `.next`-only)
+
+1. WSL/Linux isolated `git archive` of approved commit.
+2. `npm ci`, `prisma generate` (dummy URL), `npm run build`.
+3. Ship: **`.next`** (no cache), **`public/coupons/`** (bases + layout), **`public/fonts/LiberationSans-Regular.ttf`**, **`prisma/migrations/`** (three new), **generated `node_modules/.prisma`**, matching Linux `node_modules` if lockfile changed (this batch: large local diff — verify lockfile at cutover), `package.json` / lockfile, optional `SHA256SUMS.txt`.
+4. **Old app at `151a607` is incompatible** with `servingSlot` schema — cutover and migrate must be paired; rolling back app without DB restore leaves DB ahead of code.
+
+#### Coordinated production procedure (operator)
+
+1. Verified Supabase backup (§5).
+2. Read-only preflight **before** migrate (script skips serving-slot section if column absent).
+3. Confirm **no active WhatsApp campaigns** (read-only count).
+4. Stop PM2 `careeruttsav-admin` only.
+5. `npx prisma migrate deploy` (three migrations).
+6. Read-only preflight **after** migrate (serving-slot aggregates + duplicate slot violations).
+7. Fast-forward app + staged artefact; restart; health :3002 + HTTPS.
+8. Post-migration integrity: zero duplicate `(couponId, redeemedOn, servingSlot)`; review ambiguous refreshment counts.
+9. Controlled acceptance on `/food`, `/gate`, `/coupons` (no live mass WhatsApp).
+
+#### Safe recovery
+
+- **App-only rollback** to pre-release `.next` **unsafe** once migrations applied — old binary cannot run against new schema.
+- **Recovery without losing redemptions:** restore **previous application build** only if migrations are **not** applied; if migrations applied, either deploy **new** app or restore DB from pre-migrate backup (loses unrelated writes after backup) — prefer **forward-fix** (keep DB, deploy new app). Coupon redemption rows are append-only; migration is additive/reclassify, not destructive.
+
+#### Remaining blockers
+
+- Uncommitted local coupon/employee/migration work; no push.
+- Operator production preflight + backup + migrate window.
+- Meta template approval for food coupons.
+- Confirm production migration ledger at `151a607` matches expectation (25 vs 28+ historical counts).
+- Disposable `180000` checksum drift: use **approved** replay DB (`COUPON_MIGRATION_CLEAN_REPLAY_PLAN.md`), not batch1 reset.
+- Transfer + checksum-verify new preflight scripts before first production run.
 
 **Paste into a new chat:** Read the attached `CAREERUTTSAV_CURRENT_HANDOFF.md` completely and treat it as the living handoff. Admin `D:\Work\CareerUttsavAdmin`, Partner `D:\Work\CareerUttsavPartner`, Website `D:\Work\CareerUttsav2026`. Admin production reported `c8427bb…9a969`, Website verified `27f04a0…0921`; latest Partner SHA and production migration ledger need verification. Manual partner branding is finished; automatic partner logo synchronisation is NOT required. Do not run production changes, migrations, commit, push or deploy without explicit operator authorization. Follow the latest deployment rules and outstanding items below; do not treat old dated phase notes as fresh deployment instructions.
 
@@ -672,7 +764,7 @@ Admin commit `c8427bb63529337fd549e2aa391aa3302489a969`, previous `a6a90a63bd530
 - Confirm latest Partner production full SHA and actual PM2 cwd; prior 30 Nov hash is historical.
 - Verify latest production migration ledger **read-only** before claiming Batch 2/Exotel/stall migrations are applied or pending. Older sections are preserved implementation history, not a directive to run migrations. No blanket migrate-deploy; inspect what would be applied and approve explicitly.
 - Confirm production status, if relevant to next task, of dated local features in §9b–§9o (attendance, coupons, growth scheduling, SPOC, portal performance, temporary password, seminar management, Exotel, stall allocation/PDF). The supplied handoff and recent outputs do not establish individual deployment/acceptance for these features. Do not redo work solely because an old note says uncommitted.
-- If needed: Meta template `career_uttsav_food_coupons` approval and `en` language, display-name review, physical camera and authenticated role smoke for `/gate`, `/food`, `/coupons`. Do not initiate production sends as part of audit.
+- **Food coupon release (§1.2):** operator EC2 preflight on `151a607` baseline; three pending migrations; coordinated migrate + app cutover; Meta template `career_uttsav_food_coupons` and `en` language; physical camera smoke for `/gate`, `/food`, `/coupons`. No production sends during audit.
 - Current Admin catalogue/WhatsApp quick reply/QR/FAQ authenticated E2E, Partner seminar view and 15 reporting filters: not fully evidenced by HTTP health; confirm with approved test account as needed. Recheck FAQ pilot flags/model only if relevant; do not broaden allowlist.
 - Known website exception: BITS Pilani Dubai submitted URL unreachable; deliberately retained. Manual branding otherwise closed, no further cleanup or automation needed.
 - EC2 disk 93%, RAM constrained: plan a separately authorized storage/instance maintenance task if needed. Preserve rollback packages, backups and unrelated applications; do not run broad deletion/PM2 cleanup.
@@ -690,4 +782,4 @@ Admin commit `c8427bb63529337fd549e2aa391aa3302489a969`, previous `a6a90a63bd530
 
 ---
 
-*End of CAREERUTTSAV_CURRENT_HANDOFF.md — updated 9 December 2026.*
+*End of CAREERUTTSAV_CURRENT_HANDOFF.md — updated 10 December 2026 (§1.2 food coupon release readiness).*

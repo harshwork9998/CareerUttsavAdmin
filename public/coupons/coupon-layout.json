@@ -1,0 +1,82 @@
+{
+  "canvas": {
+    "width": 1600,
+    "height": 1600
+  },
+  "coordinateConvention": "[left, top, rightExclusive, bottomExclusive] pixels",
+  "baseRule": "Use these PNGs unchanged; no inpainting, background sampling, resizing, or reconstruction. All text and QR must stay inside boxes.",
+  "fontNote": "The supplied originals are flattened raster artwork. Static type is preserved exactly; the original dynamic font family is unknown. Liberation Sans is a proposed preview font only, subject to visual approval.",
+  "styles": {
+    "name": {
+      "font": "Liberation Sans Bold",
+      "preferredPx": 72,
+      "minPx": 35,
+      "maxLines": 2,
+      "lineGapPx": 3,
+      "color": "#111111"
+    },
+    "detail": {
+      "font": "Liberation Sans Regular",
+      "preferredPx": 38,
+      "minPx": 25,
+      "maxLines": 2,
+      "lineGapPx": 3,
+      "color": "#222222"
+    }
+  },
+  "qr": {
+    "payload": "cu-food-coupon:<existing token>",
+    "quietZoneModules": 4,
+    "errorCorrection": "M (preview; preserve existing production QR settings if compatible)",
+    "placement": "center an integer-module QR within its square box; do not resample or stretch",
+    "test": "decode entire final PNG and compressed mobile-sized copy; verify on actual scanner before dispatch"
+  },
+  "templates": {
+    "lunch": {
+      "base": "lunch-lounge-base.png",
+      "nameBox": [
+        180,
+        630,
+        1420,
+        713
+      ],
+      "detailBox": [
+        130,
+        715,
+        1470,
+        778
+      ],
+      "qrBox": [
+        632,
+        783,
+        968,
+        1119
+      ],
+      "scanTextTop": 1133,
+      "sha256": "6283bbf09374f016a7f2d5edd4523c75eafea00c2604528d8518de6a67cd028a"
+    },
+    "refreshment": {
+      "base": "refreshment-pass-base.png",
+      "nameBox": [
+        180,
+        600,
+        1420,
+        678
+      ],
+      "detailBox": [
+        130,
+        680,
+        1470,
+        733
+      ],
+      "qrBox": [
+        658,
+        736,
+        942,
+        1020
+      ],
+      "scanTextTop": 1024,
+      "sha256": "afb68833c76debdbe0074a1f2ff7a2d01a94f48a58d8b52408e8a8533628a440"
+    }
+  }
+}

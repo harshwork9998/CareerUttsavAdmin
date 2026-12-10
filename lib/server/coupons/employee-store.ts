@@ -32,6 +32,8 @@ function toRecord(row: {
   return row;
 }
 
+const activeEmployeeWhere = { deletedAt: null } as const;
+
 export async function listCouponEmployees(
   search = "",
   eventId = CURRENT_EVENT_ID
@@ -40,6 +42,7 @@ export async function listCouponEmployees(
   const rows = await prisma.couponEmployee.findMany({
     where: {
       eventId,
+      ...activeEmployeeWhere,
       ...(query
         ? {
             OR: [
@@ -70,6 +73,16 @@ async function insertEmployee(
   value: ValidEmployee,
   eventId: string
 ): Promise<{ ok: true; employee: CouponEmployeeRecord } | { ok: false; status: number; error: string }> {
+  const taken = await prisma.couponEmployee.findFirst({
+    where: { eventId, mobileLast10: value.mobileLast10, ...activeEmployeeWhere },
+  });
+  if (taken) {
+    return {
+      ok: false,
+      status: 409,
+      error: "An employee with this mobile number already exists. Their details were not changed.",
+    };
+  }
   try {
     const row = await prisma.couponEmployee.create({
       data: {
@@ -102,17 +115,22 @@ export async function updateCouponEmployee(
 ): Promise<{ ok: true; employee: CouponEmployeeRecord } | { ok: false; status: number; error: string }> {
   const validated = validateEmployeeInput(input);
   if (!validated.ok) return { ok: false, status: 400, error: validated.error };
-  const existing = await prisma.couponEmployee.findUnique({ where: { id } });
-  if (!existing || existing.eventId !== eventId) {
+  const existing = await prisma.couponEmployee.findFirst({
+    where: { id, eventId, ...activeEmployeeWhere },
+  });
+  if (!existing) {
     return { ok: false, status: 404, error: "Employee was not found" };
   }
   if (existing.mobileLast10 !== validated.value.mobileLast10) {
-    const taken = await prisma.couponEmployee.findUnique({
+    const taken = await prisma.couponEmployee.findFirst({
       where: {
-        eventId_mobileLast10: { eventId, mobileLast10: validated.value.mobileLast10 },
+        eventId,
+        mobileLast10: validated.value.mobileLast10,
+        ...activeEmployeeWhere,
+        NOT: { id },
       },
     });
-    if (taken && taken.id !== id) {
+    if (taken) {
       return {
         ok: false,
         status: 409,
@@ -133,6 +151,89 @@ export async function updateCouponEmployee(
   return { ok: true, employee: toRecord(row) };
 }
 
+async function softDeleteEmployeeRow(
+  id: string,
+  eventId: string
+): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  const existing = await prisma.couponEmployee.findFirst({
+    where: { id, eventId, ...activeEmployeeWhere },
+  });
+  if (!existing) {
+    return { ok: false, status: 404, error: "Employee was not found" };
+  }
+  const deletedAt = new Date();
+  try {
+    await prisma.$transaction(async (tx) => {
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT id FROM coupon_employees
+        WHERE id = ${id} AND "eventId" = ${eventId} AND "deletedAt" IS NULL
+        FOR UPDATE
+      `;
+      if (!locked[0]) {
+        throw Object.assign(new Error("Employee not active"), { code: "EMPLOYEE_NOT_ACTIVE" });
+      }
+      await tx.couponEmployee.update({
+        where: { id },
+        data: { deletedAt },
+      });
+      const recipients = await tx.couponRecipient.findMany({
+        where: { sourceKind: "employee", sourceEmployeeId: id },
+        select: { coupons: { select: { id: true } } },
+      });
+      const couponIds = recipients.flatMap((row) => row.coupons.map((coupon) => coupon.id));
+      if (couponIds.length > 0) {
+        for (const couponId of couponIds) {
+          await tx.$queryRaw`
+            SELECT id FROM coupons WHERE id = ${couponId} FOR UPDATE
+          `;
+        }
+        await tx.coupon.updateMany({
+          where: { id: { in: couponIds }, revokedAt: null },
+          data: { revokedAt: deletedAt },
+        });
+      }
+    });
+  } catch (error) {
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      (error as { code: string }).code === "EMPLOYEE_NOT_ACTIVE"
+    ) {
+      return { ok: false, status: 404, error: "Employee was not found" };
+    }
+    throw error;
+  }
+  return { ok: true };
+}
+
+export async function softDeleteCouponEmployee(
+  id: string,
+  eventId = CURRENT_EVENT_ID
+): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
+  return softDeleteEmployeeRow(id, eventId);
+}
+
+export type BulkEmployeeDeleteResult = {
+  deletedIds: string[];
+  notFoundIds: string[];
+};
+
+export async function softDeleteCouponEmployees(
+  ids: readonly string[],
+  eventId = CURRENT_EVENT_ID
+): Promise<BulkEmployeeDeleteResult> {
+  const unique = [...new Set(ids.filter(Boolean))];
+  const deletedIds: string[] = [];
+  const notFoundIds: string[] = [];
+  for (const id of unique) {
+    const result = await softDeleteEmployeeRow(id, eventId);
+    if (result.ok) deletedIds.push(id);
+    else notFoundIds.push(id);
+  }
+  return { deletedIds, notFoundIds };
+}
+
 export async function importCouponEmployees(
   buffer: Buffer,
   eventId = CURRENT_EVENT_ID
@@ -141,8 +242,8 @@ export async function importCouponEmployees(
   const saved: CouponEmployeeRecord[] = [];
   const rejected = [...parsed.rejected];
   for (const item of parsed.accepted) {
-    const existing = await prisma.couponEmployee.findUnique({
-      where: { eventId_mobileLast10: { eventId, mobileLast10: item.value.mobileLast10 } },
+    const existing = await prisma.couponEmployee.findFirst({
+      where: { eventId, mobileLast10: item.value.mobileLast10, ...activeEmployeeWhere },
     });
     if (existing) {
       rejected.push({

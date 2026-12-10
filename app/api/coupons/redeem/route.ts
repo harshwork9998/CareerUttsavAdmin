@@ -19,6 +19,11 @@ export async function POST(request: Request) {
     qrPayload,
     operatorId: auth.user.id,
   });
-  const status = result.outcome === "redeemed" || result.outcome === "already_redeemed" ? 200 : 404;
+  const status =
+    result.outcome === "redeemed" ||
+    result.outcome === "already_redeemed" ||
+    result.outcome === "refreshment_blocked_hours"
+      ? 200
+      : 404;
   return NextResponse.json(result, { status });
 }

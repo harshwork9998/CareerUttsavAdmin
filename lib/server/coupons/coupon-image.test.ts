@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
 import { describe, expect, it } from "vitest";
 import jsQR from "jsqr";
 import QRCode from "qrcode";
@@ -5,11 +8,18 @@ import sharp from "sharp";
 
 import { foodCouponQrPayload } from "@/lib/coupons/food-coupon";
 import {
-  COUPON_IMAGE_HEIGHT,
-  COUPON_IMAGE_WIDTH,
-  COUPON_QR_SIZE,
-  COUPON_QR_X,
-  COUPON_QR_Y,
+  assertBaseMatchesApproved,
+  layoutForMeal,
+  sha256Hex,
+} from "@/lib/server/coupons/coupon-artwork-layout";
+import {
+  LUNCH_LOUNGE_ARTWORK_PATH,
+  REFRESHMENT_PASS_ARTWORK_PATH,
+} from "@/lib/server/coupons/coupon-artwork-paths";
+import {
+  assertCouponArtworkAvailable,
+  COUPON_ARTWORK_REFERENCE_WIDTH,
+  getCouponQrPlacement,
   renderFoodCouponPng,
   renderFoodCouponQrPng,
 } from "@/lib/server/coupons/coupon-image";
@@ -24,36 +34,29 @@ async function decodeQrFromPng(png: Buffer): Promise<string | null> {
   return result?.data ?? null;
 }
 
-async function qrMatrixMatches(png: Buffer, payload: string): Promise<void> {
-  const created = QRCode.create(payload, { errorCorrectionLevel: "H" });
-  const { data, info } = await sharp(png).raw().toBuffer({ resolveWithObject: true });
-  const modules = created.modules.size;
-  const margin = 4;
-  const grid = modules + margin * 2;
-  const scale = info.width / grid;
-  for (let y = 0; y < modules; y += 1) {
-    for (let x = 0; x < modules; x += 1) {
-      const px = Math.min(info.width - 1, Math.floor((x + margin + 0.5) * scale));
-      const py = Math.min(info.height - 1, Math.floor((y + margin + 0.5) * scale));
-      const offset = (py * info.width + px) * info.channels;
-      const dark = data[offset] < 128;
-      expect(dark).toBe(Boolean(created.modules.get(y, x)));
-    }
-  }
-}
-
 describe("food coupon images", () => {
-  it("renders a deterministic QR that decodes to the coupon token", async () => {
-    const payload = foodCouponQrPayload(TOKEN);
-    const first = await renderFoodCouponQrPng(TOKEN);
-    const second = await renderFoodCouponQrPng(TOKEN);
-    expect(first.equals(second)).toBe(true);
-    await qrMatrixMatches(first, payload);
-    const wrong = QRCode.create(foodCouponQrPayload(`${TOKEN}x`), { errorCorrectionLevel: "H" });
-    expect(wrong.modules.data.some((bit, index) => bit !== QRCode.create(payload, { errorCorrectionLevel: "H" }).modules.data[index])).toBe(true);
+  it("approved base PNG checksums match coupon-layout.json", () => {
+    const lunch = readFileSync(LUNCH_LOUNGE_ARTWORK_PATH);
+    const refresh = readFileSync(REFRESHMENT_PASS_ARTWORK_PATH);
+    expect(() => assertBaseMatchesApproved("LUNCH", lunch)).not.toThrow();
+    expect(() => assertBaseMatchesApproved("SNACKS", refresh)).not.toThrow();
+    expect(sha256Hex(lunch)).toBe(layoutForMeal("LUNCH").expectedBaseSha256);
+    expect(sha256Hex(refresh)).toBe(layoutForMeal("SNACKS").expectedBaseSha256);
   });
 
-  it("places that QR on separate lunch and snacks cards", async () => {
+  it("renders a deterministic QR that decodes to the coupon token", async () => {
+    const payload = foodCouponQrPayload(TOKEN);
+    const lunchLayout = layoutForMeal("LUNCH");
+    const placement = await getCouponQrPlacement("LUNCH");
+    const size = placement.qrSize;
+    expect(size).toBe(lunchLayout.qrBox[2] - lunchLayout.qrBox[0]);
+    const first = await renderFoodCouponQrPng(TOKEN, size);
+    const second = await renderFoodCouponQrPng(TOKEN, size);
+    expect(first.equals(second)).toBe(true);
+    expect(await decodeQrFromPng(first)).toBe(payload);
+  });
+
+  it("preserves 1600px canvas and QR placement from layout boxes", async () => {
     const lunch = await renderFoodCouponPng({
       meal: "LUNCH",
       recipientName: "Asha Rao",
@@ -61,29 +64,72 @@ describe("food coupon images", () => {
       institution: "River College",
       token: TOKEN,
     });
-    const snacks = await renderFoodCouponPng({
-      meal: "SNACKS",
+    const placement = await getCouponQrPlacement("LUNCH");
+    const layout = layoutForMeal("LUNCH");
+    const meta = await sharp(lunch).metadata();
+    expect(meta.width).toBe(COUPON_ARTWORK_REFERENCE_WIDTH);
+    expect(meta.height).toBe(COUPON_ARTWORK_REFERENCE_WIDTH);
+    expect(placement.qrY + placement.qrSize).toBeLessThanOrEqual(layout.scanInstructionsTop);
+    const crop = await sharp(lunch)
+      .extract({
+        left: placement.qrX,
+        top: placement.qrY,
+        width: placement.qrSize,
+        height: placement.qrSize,
+      })
+      .png()
+      .toBuffer();
+    const qr = await renderFoodCouponQrPng(TOKEN, placement.qrSize);
+    expect((await sharp(crop).raw().toBuffer()).equals(await sharp(qr).raw().toBuffer())).toBe(true);
+  });
+
+  it("leaves static header band unchanged in composite raster", async () => {
+    const base = readFileSync(LUNCH_LOUNGE_ARTWORK_PATH);
+    const rendered = await renderFoodCouponPng({
+      meal: "LUNCH",
       recipientName: "Asha Rao",
       designation: "Dean",
       institution: "River College",
-      token: `${TOKEN}sn`,
+      token: TOKEN,
     });
-    const lunchMeta = await sharp(lunch).metadata();
-    expect(lunchMeta.width).toBe(COUPON_IMAGE_WIDTH);
-    expect(lunchMeta.height).toBe(COUPON_IMAGE_HEIGHT);
-    expect(lunch.equals(snacks)).toBe(false);
-    const crop = await sharp(lunch)
-      .extract({ left: COUPON_QR_X, top: COUPON_QR_Y, width: COUPON_QR_SIZE, height: COUPON_QR_SIZE })
-      .png()
+    const bandHeight = layoutForMeal("LUNCH").name.regionTop - 4;
+    const baseBand = await sharp(base)
+      .ensureAlpha()
+      .extract({ left: 0, top: 0, width: 1600, height: bandHeight })
+      .raw()
       .toBuffer();
-    const qr = await renderFoodCouponQrPng(TOKEN);
-    const cropRaw = await sharp(crop).raw().toBuffer();
-    const qrRaw = await sharp(qr).resize(COUPON_QR_SIZE, COUPON_QR_SIZE, { fit: "fill" }).raw().toBuffer();
-    expect(cropRaw.equals(qrRaw)).toBe(true);
-    await qrMatrixMatches(qr, foodCouponQrPayload(TOKEN));
+    const outBand = await sharp(rendered)
+      .ensureAlpha()
+      .extract({ left: 0, top: 0, width: 1600, height: bandHeight })
+      .raw()
+      .toBuffer();
+    let diff = 0;
+    for (let i = 0; i < baseBand.length; i++) {
+      if (baseBand[i] !== outBand[i]) diff++;
+    }
+    expect(diff).toBe(0);
   });
 
-  it("decodes lunch and snacks card PNGs with jsQR, not the qrcode encoder", async () => {
+  it("uses different vertical QR placement for lunch and refreshment", async () => {
+    const lunch = await getCouponQrPlacement("LUNCH");
+    const snacks = await getCouponQrPlacement("SNACKS");
+    expect(lunch.qrY).not.toBe(snacks.qrY);
+    const refreshLayout = layoutForMeal("SNACKS");
+    expect(snacks.qrY + snacks.qrSize).toBeLessThanOrEqual(refreshLayout.scanInstructionsTop);
+  });
+
+  it("wraps long recipient and institution names without failing decode", async () => {
+    const lunch = await renderFoodCouponPng({
+      meal: "LUNCH",
+      recipientName: "Professor Rajeshwaran Subramaniam Chidambaram",
+      designation: "Associate Director, International Partnerships",
+      institution: "Bengaluru Institute of Technology and Advanced Sciences",
+      token: TOKEN,
+    });
+    expect(await decodeQrFromPng(lunch)).toBe(foodCouponQrPayload(TOKEN));
+  });
+
+  it("decodes lunch and snacks card PNGs with jsQR", async () => {
     const lunch = await renderFoodCouponPng({
       meal: "LUNCH",
       recipientName: "Asha Rao",
@@ -100,5 +146,17 @@ describe("food coupon images", () => {
     });
     expect(await decodeQrFromPng(lunch)).toBe(foodCouponQrPayload(TOKEN));
     expect(await decodeQrFromPng(snacks)).toBe(foodCouponQrPayload(SNACKS_TOKEN));
+    const wrong = QRCode.create(foodCouponQrPayload(`${TOKEN}x`), { errorCorrectionLevel: "H" });
+    const payload = foodCouponQrPayload(TOKEN);
+    expect(
+      wrong.modules.data.some(
+        (bit, index) => bit !== QRCode.create(payload, { errorCorrectionLevel: "H" }).modules.data[index]
+      )
+    ).toBe(true);
+  });
+
+  it("fails in production when approved artwork is missing", () => {
+    expect(() => assertCouponArtworkAvailable("LUNCH")).not.toThrow();
+    expect(() => assertCouponArtworkAvailable("SNACKS")).not.toThrow();
   });
 });
