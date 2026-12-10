@@ -63,6 +63,20 @@ export function buildCurrentCatalogueSeminarRows(
     .sort((a, b) => b.value - a.value);
 }
 
+/** Order canonical unique counts to the 14-title catalogue (no alias re-rollup). */
+export function orderSeminarCatalogueRows(
+  items: readonly { name: string; value: number }[],
+  catalog: readonly string[] = CAREER_UTTSAV_SEMINARS
+): Array<{ name: string; value: number }> {
+  const byName = new Map(
+    items.map((item) => [item.name, Number(item.value)])
+  );
+  return catalog.map((name) => ({
+    name,
+    value: byName.get(name) ?? 0,
+  }));
+}
+
 export function buildCurrentSeminarInterestItems(
   registrations: Registration[],
   seminarTitles: readonly string[]

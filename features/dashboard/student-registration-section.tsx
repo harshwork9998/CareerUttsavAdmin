@@ -31,7 +31,14 @@ import type {
   StudentRegistrationAnalytics,
 } from "@/types";
 import { BRAND, INK, LINE, PAPER, surface } from "@/features/dashboard/dashboard-ui";
+import { CAREER_UTTSAV_SEMINARS } from "@/features/dashboard/seminars";
 import { SeminarProgram } from "@/features/dashboard/seminar-program";
+import {
+  buildCurrentSeminarInterestItems,
+  orderSeminarCatalogueRows,
+} from "@/lib/current-event-seminars";
+import { getSeminarAnalyticsCityTabs } from "@/lib/seminar-analytics-city";
+import { filterStudentRegistrationsForSeminarDashboardScope } from "@/lib/seminar-reporting-membership";
 import { ShareDonutCard } from "@/features/dashboard/share-donut-card";
 import {
   aggregateByCareerInterest,
@@ -616,16 +623,24 @@ export function StudentRegistrationSection({
     [liveStudentAnalytics.liveFeed, data.liveFeed]
   );
 
-  const seminarData = useMemo(
-    () =>
-      data.bySeminar
-        .map((item) => ({
-          name: String(item.name),
-          value: Number(item.value),
-        }))
-        .sort((a, b) => b.value - a.value),
-    [data.bySeminar]
+  const seminarCityTabs = useMemo(
+    () => getSeminarAnalyticsCityTabs(events),
+    [events]
   );
+
+  const seminarData = useMemo(() => {
+    const scoped = filterStudentRegistrationsForSeminarDashboardScope(
+      registrations,
+      events,
+      isAllCities ? "all" : (cityLabel ?? "all")
+    );
+    const items = buildCurrentSeminarInterestItems(scoped, [
+      ...CAREER_UTTSAV_SEMINARS,
+    ]);
+    return orderSeminarCatalogueRows(items, [...CAREER_UTTSAV_SEMINARS]).sort(
+      (a, b) => b.value - a.value
+    );
+  }, [registrations, events, isAllCities, cityLabel]);
 
   const leadMediumData = useMemo(
     () =>
@@ -714,7 +729,7 @@ export function StudentRegistrationSection({
         items={seminarData}
         isAllCities={isAllCities ?? true}
         cityLabel={cityLabel}
-        eventCities={eventCities}
+        eventCities={seminarCityTabs}
         registrations={registrations}
         events={events}
       />

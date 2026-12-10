@@ -6,12 +6,14 @@ import {
   registrationMatchesSeminarFilters,
   resolveSeminarReportingCategory,
 } from "@/lib/registration-seminar-reporting";
+import { registrationMatchesCanonicalSeminar } from "@/lib/seminar-reporting-membership";
 import type { Registration } from "@/types";
 
 export {
   buildRegistrationSeminarFilterOptions,
   registrationInterestReportingCategories,
   registrationMatchesSeminarFilters,
+  registrationMatchesCanonicalSeminar,
   resolveSeminarReportingCategory,
 };
 

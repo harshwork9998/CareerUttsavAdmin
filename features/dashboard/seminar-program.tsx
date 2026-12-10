@@ -25,12 +25,17 @@ import {
   CAREER_UTTSAV_SEMINARS,
   seminarTitlesMatch,
 } from "@/features/dashboard/seminars";
-import { buildCurrentCatalogueSeminarRows } from "@/lib/current-event-seminars";
+import { orderSeminarCatalogueRows } from "@/lib/current-event-seminars";
+import {
+  getSeminarAnalyticsCityTabs,
+  isBangaloreMetroCity,
+  SEMINAR_ANALYTICS_UNKNOWN_CITY,
+} from "@/lib/seminar-analytics-city";
 import { SeminarBroadcastDialog } from "@/features/messaging/seminar-broadcast-dialog";
-import { citiesMatch } from "@/lib/event-cities";
 import {
   buildLiveSeminarBreakdown,
   buildLiveSeminarCityProfile,
+  seminarAnalyticsCityTabsMatch,
 } from "@/lib/build-live-seminar-breakdown";
 import { Button } from "@/components/ui/button";
 import {
@@ -371,7 +376,10 @@ function SeminarDetailDialog({
     [eventSeminars, name]
   );
   const seminarSlot = matchingSlots[0];
-  const cityOrder = eventCities.length > 0 ? eventCities : [fixedCity];
+  const cityOrder =
+    eventCities.length > 0
+      ? eventCities
+      : getSeminarAnalyticsCityTabs(events ?? []);
 
   function formatSlotTime(time: string | null | undefined): string {
     if (!time) return "TBD";
@@ -393,22 +401,20 @@ function SeminarDetailDialog({
   }, [open]);
 
   const breakdown = useMemo(
-    () =>
-      showCityToggle
-        ? buildLiveSeminarBreakdown(registrations, events, name)
-        : null,
-    [showCityToggle, registrations, events, name]
+    () => buildLiveSeminarBreakdown(registrations, events, name),
+    [registrations, events, name]
   );
-
-  const cityTotal = showCityToggle
-    ? (breakdown?.byCity.find((entry) => citiesMatch(entry.city, city))?.total ??
-      0)
-    : total;
 
   const profile = useMemo(
     () => buildLiveSeminarCityProfile(registrations, events, name, city),
     [registrations, events, name, city]
   );
+
+  const seminarTotal = breakdown.total;
+  const selectedCityTotal =
+    breakdown.byCity.find((entry) =>
+      seminarAnalyticsCityTabsMatch(city, entry.city)
+    )?.total ?? profile.total;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -419,8 +425,8 @@ function SeminarDetailDialog({
           </DialogTitle>
           <DialogDescription className="text-[12px] leading-snug">
             {showCityToggle
-              ? `${formatNumber(total)} students across cities · viewing ${city}`
-              : `${formatNumber(total)} students in ${city}`}
+              ? `${formatNumber(seminarTotal)} students across cities · viewing ${city} (${formatNumber(selectedCityTotal)})`
+              : `${formatNumber(profile.total)} students in ${city}`}
             {" · "}
             gender, board, stream, and class
             {matchingSlots.length > 1
@@ -454,8 +460,8 @@ function SeminarDetailDialog({
               className="mb-3 inline-flex flex-wrap gap-1 rounded-lg border border-[rgba(212,209,200,0.85)] bg-[#F1F0EC]/80 p-0.5"
             >
               {cityOrder.map((entry, index) => {
-                const slice = breakdown?.byCity.find((row) =>
-                  citiesMatch(row.city, entry)
+                const slice = breakdown.byCity.find((row) =>
+                  seminarAnalyticsCityTabsMatch(entry, row.city)
                 );
                 const active = city === entry;
                 return (
@@ -600,7 +606,7 @@ export function SeminarProgram({
     [seminarTitles]
   );
   const seminars = useMemo(
-    () => buildCurrentCatalogueSeminarRows(items, catalog),
+    () => orderSeminarCatalogueRows(items, catalog),
     [items, catalog]
   );
   const catalogLabel =
@@ -616,7 +622,10 @@ export function SeminarProgram({
   const activeCity =
     !isAllCities && cityLabel
       ? cityLabel
-      : eventCities[0] ?? "Bangalore";
+      : eventCities.find((entry) => isBangaloreMetroCity(entry)) ??
+        eventCities.find((entry) => entry !== SEMINAR_ANALYTICS_UNKNOWN_CITY) ??
+        eventCities[0] ??
+        "Bangalore";
 
   const eventSeminarTitles = useMemo(
     () =>

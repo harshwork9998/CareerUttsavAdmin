@@ -2,28 +2,60 @@
 
 This is the **only living handoff** for the Career Uttsav platform (Website, Admin, Partner Portal). Older drafts such as `CareerUttsav_Current_Handoff_2026-11-26.md` are historical. When they disagree with this file, **this file wins**.
 
-**Documentation date:** 30 November 2026 (Asia/Kolkata)  
+**Documentation date:** 10 December 2026 (Asia/Kolkata)
 **Evidence labels:** **VERIFIED** (automated test or code inspected in session) · **OPERATOR-REPORTED** (product owner stated; not re-run by Cursor in this update) · **HISTORICAL** (dated log) · **TO VERIFY** (needs host or Meta UI read)
 
-No credentials, connection strings, or secret values belong in this file.
+No credentials, connection strings, private keys, or secret values belong in this file. The dated implementation notes below are preserved as history; their old “uncommitted”, “not deployed”, test-count and migration-count statements describe those dates, not necessarily the current state. Use §1, §9p–§9s and §10 for the latest status.
 
 ---
 
-## 1. START HERE — production snapshot (30 November 2026)
+## 1. START HERE — production snapshot (9 December 2026)
 
-| Item | State |
-|------|--------|
-| **Batch 1 (registration management)** | **CLOSED** — deployed and operator-verified |
-| **Admin Git SHA (production)** | `6decee8edd7ce797d6562f2be319712b79102161` · **OPERATOR-REPORTED DEPLOYED** |
-| **Partner Git SHA (production)** | `f56cd17` · **OPERATOR-REPORTED DEPLOYED** (confirm full hash on host with `git rev-parse HEAD`) |
-| **Website** | Not part of this release · prior footer deploy remains live · **TO VERIFY** if a coordinated site release was needed |
-| **Database migrations** | **25** applied (`npx prisma migrate status`) · **OPERATOR-REPORTED** |
-| **Admin automated tests** | **1325 passed** · **VERIFIED** immediately before final production deploy window |
-| **Partner automated tests** | **90 passed** · **OPERATOR-REPORTED** |
-| **Production functional verification** | **Passed** · **OPERATOR-REPORTED** (smoke of registrations, partners, seminars, and related admin flows after rollback recovery and successful re-deploy) |
-| **Prisma CLI / client (Admin)** | **7.9.1** · `migrate deploy` applies PostgreSQL migrations **statement-by-statement** (not one transaction per file since Prisma 7.4.0; see [prisma/orm#30640](https://github.com/prisma/orm/issues/30640)) |
+| Item | Latest supported state |
+|------|------------------------|
+| **Admin production SHA** | `c8427bb63529337fd549e2aa391aa3302489a969` — pagination release; **OPERATOR-REPORTED DEPLOYED** on 9 Dec. The final cutover transcript was not supplied in this chat; confirm SHA/build ID and authenticated UI if necessary. |
+| **Admin previous SHA** | `a6a90a63bd530fd51a19a66baba6bad85f68918e` — seminar catalogue, reporting, WhatsApp quick replies/artwork/FAQ; **VERIFIED from 8 Dec operator cutover output**, local/public HTTP 200. |
+| **Website production SHA** | `27f04a0eacec36ae893ba2e290190d9818680921` — 32 public partner logos, links and shared static catalogue; operator deployment success and live acceptance confirmed on 9 Dec. |
+| **Partner production SHA** | Latest full SHA **TO VERIFY**. `f56cd17` was the 30 Nov historical baseline, not a confirmed current SHA. Partner was not changed/restarted during the latest catalogue, branding or pagination releases. |
+| **Batch 1 registration management** | **CLOSED**, operator-verified 30 Nov. |
+| **Production database migrations** | 25 is the **historical** 30 Nov count. Latest count/ledger **TO VERIFY**; do not infer that the later Batch 2, Exotel or stall allocation migrations are either applied or pending. The 8–9 Dec seminar, branding and pagination releases introduced no migration. |
+| **Seminar preference reconciliation** | Implementation deployed; production dry run previously READY. Actual production apply is **not evidenced**; treat as outstanding until verified. Do not use the stale fingerprint. |
+| **Manual partner branding** | **CLOSED**, live verified by operator. 31 genuine confirmed partners + explicitly retained RV University = 32. |
+| **Automated partner logo/URL synchronisation** | **CANCELLED / NOT REQUIRED**, per operator on 9 Dec. Do not implement or re-propose as the next task. |
+| **Registration pagination** | Default 50 instead of 10 for all registration types and partial registrations; operator reported deployment done. Authenticated browser check not separately documented. |
+| **Latest test evidence** | Catalogue batch: 1,533 Admin tests passed, 33 skipped in default run; separately 33/33 PG integration passed; Partner 103/103. Pagination batch: 2 unit tests and `tsc --noEmit` passed, clean Linux production build. No full regression rerun claimed for pagination. |
+| **Prisma / Next / Node** | Prisma 7.9.1, Next.js 15.5.20, Linux Node 20.19.6. |
+| **Upcoming event** | Career Uttsav Bengaluru 2026, `evt-001`, 19–20 December 2026. Do not infer public opening hours from the seminar schedule. |
+| **Seminar dashboard reporting** | **IMPLEMENTED locally (not tested/deployed in this pass).** Production read-only diagnostic on Admin `c8427bb63529337fd549e2aa391aa3302489a969` confirmed **679** `evt-001` student registrations, **zero unexplained residual** on all 14 seminars. Root cause: dashboard cards used preference-row rollup (`buildBySeminar` → `buildCurrentCatalogueSeminarRows` with pre-canonical keys) while the modal used `seminarTitlesMatch`. Correction unifies on `registrationInterestReportingCategories` / `buildCurrentSeminarInterestItems`, canonical modal filters, Bangalore/Bengaluru city normalisation, `Unknown` city bucket, and demographic `Unknown` buckets. Reference baseline (snapshot, not hardcoded): sem-2026-01 card **182**, modal **71** before fix — both should read **182** canonical after deploy. Historical Funding separate: **66**. |
 
-**Paste into a new chat:** Career Uttsav Admin at `D:\Work\CareerUttsavAdmin`, Partner at `D:\Work\CareerUttsavPartner`, public site at `D:\Work\CareerUttsav2026`. Production Admin SHA `6decee8…912061`, Partner `f56cd17`, DB **25** migrations including **`20261130120000_registration_management_batch1`**. Batch 1 is **CLOSED**. Authoritative doc: **`CAREERUTTSAV_CURRENT_HANDOFF.md`** in the Admin repo. Do not commit, push, deploy, or run production migrations unless explicitly authorized.
+### 1.1 Seminar reporting — production diagnostic (10 December 2026)
+
+**OPERATOR-VERIFIED** on production DB (Repeatable Read, Read Only): event `evt-001`, city tab Bangalore, pooled Supabase destination assertions passed.
+
+| Seminar | Card (before) | Modal (before) | Canonical unique |
+|--------|--------------:|-----------------:|-----------------:|
+| sem-2026-01 | 182 | 71 | 182 |
+| sem-2026-02 | 135 | 60 | 135 |
+| sem-2026-03 | 92 | 36 | 91 |
+| sem-2026-04 | 138 | 60 | 110 |
+| sem-2026-05 | 48 | 21 | 48 |
+| sem-2026-06 | 140 | 43 | 140 |
+| sem-2026-07 | 157 | 57 | 157 |
+| sem-2026-08 | 96 | 35 | 96 |
+| sem-2026-09 | 70 | 33 | 61 |
+| sem-2026-10 | 123 | 43 | 123 |
+| sem-2026-11 | 59 | 59 | 32 |
+| sem-2026-12 | 126 | 50 | 124 |
+| sem-2026-13 | 152 | 69 | 105 |
+| sem-2026-14 | 177 | 44 | 177 |
+
+Funding historical canonical count: **66**.
+
+**Code status:** unified reporting implemented in `lib/seminar-reporting-membership.ts`, `lib/seminar-analytics-city.ts`, `lib/build-live-seminar-breakdown.ts`, `features/dashboard/student-registration-section.tsx`, `features/dashboard/seminar-program.tsx`. Regression tests added in `lib/seminar-reporting-unified.test.ts`. **Not committed, not deployed, consolidated verification pending.**
+
+**WhatsApp seminar broadcasts** still use `lib/messaging/seminar-registrants.ts` (`seminarTitlesMatch` only) — **not changed** in this batch; align when messaging is separately authorised.
+
+**Paste into a new chat:** Read the attached `CAREERUTTSAV_CURRENT_HANDOFF.md` completely and treat it as the living handoff. Admin `D:\Work\CareerUttsavAdmin`, Partner `D:\Work\CareerUttsavPartner`, Website `D:\Work\CareerUttsav2026`. Admin production reported `c8427bb…9a969`, Website verified `27f04a0…0921`; latest Partner SHA and production migration ledger need verification. Manual partner branding is finished; automatic partner logo synchronisation is NOT required. Do not run production changes, migrations, commit, push or deploy without explicit operator authorization. Follow the latest deployment rules and outstanding items below; do not treat old dated phase notes as fresh deployment instructions.
 
 ---
 
@@ -38,6 +70,10 @@ No credentials, connection strings, or secret values belong in this file.
 **Database:** Supabase-hosted PostgreSQL **17.x**, Prisma `public` schema. Pooled host documented in Nov 2026 handoff; credentials only in production `.env.local`.
 
 **Branch:** `main` on all three (verify before deploy).
+
+**Live endpoints:** `https://careeruttsav.in/`, `https://admin.careeruttsav.in/` (3002), `https://partners.careeruttsav.in/` (3001). EC2 Ubuntu, `ubuntu@65.2.156.37`. Nginx serves the website statically. Admin/Partner use PM2. The Partner path in the table is historical; confirm actual PM2 cwd before a Partner deployment.
+
+**Git remotes (observed):** Admin `harshwork9998/CareerUttsavAdmin`, Website `harshwork9998/CareerUttsav2026`. WSL Admin path `/mnt/d/Work/CareerUttsavAdmin`, Windows user workspace on D:; WSL home `/home/marte`.
 
 ---
 
@@ -124,7 +160,7 @@ Header comment in the migration file documents Prisma 7.9.1 non-atomic `migrate 
 
 ---
 
-## 4. Atomic migration procedure (Batch 1 and successors)
+## 4. Migration procedure (historical Batch 1 guidance, amended for current safety)
 
 ### 4.1 Production (`prisma migrate deploy`)
 
@@ -133,8 +169,8 @@ Header comment in the migration file documents Prisma 7.9.1 non-atomic `migrate 
 | 1 | **Backup** to `/home/ubuntu/secure-backups/careeruttsav/` (§5); `test -s` and `pg_restore -l` |
 | 2 | `cd /var/www/careeruttsav/admin` · `git pull` approved SHA |
 | 3 | `npx prisma migrate deploy` only after backup verified |
-| 4 | `npx prisma generate` · `npm run build` · PM2 restart Admin |
-| 5 | On **failure**: **do not** restart app as “success”; restore DB from backup before retry |
+| 4 | Generate/build in isolated Linux WSL, verify package and dependency compatibility, stage on EC2, then controlled cutover (§9s). Do not build on the resource-constrained EC2 host by default. |
+| 5 | On **failure**: stop the release; inspect the ledger and partial DDL. Recovery/restore requires explicit operator authorization and a plan accounting for concurrent production writes. Never automatically overwrite the live database or blindly rerun a failed migration. |
 
 **Prisma 7.9.1:** Each SQL statement in a migration file may auto-commit. A mid-file failure can leave **partial DDL** and a failed row in `_prisma_migrations`. Recovery requires DBA/operator playbook (restore or manual revert), not blind re-run.
 
@@ -166,6 +202,8 @@ Pre-migration **legacy pair** rehearsal: `scripts/verify-batch1-approved-legacy-
 Full copy-paste backup script: **HISTORICAL — Nov 2026 handoff §3** (`CareerUttsav_Current_Handoff_2026-11-26.md`), reproduced in Admin deploy runbooks. **Always** verify non-zero size and `pg_restore -l` before migrations.
 
 **30 November 2026 Batch 1 attempt:** Operator confirmed a verified backup preceded deploy; **exact dump filename TO VERIFY** on EC2: `ls -lt /home/ubuntu/secure-backups/careeruttsav/admin-pre-release-*.dump | head`.
+
+**8 December 2026 backup evidence (latest documented):** Full `pg_dump` was refused by Supabase (`permission denied for schema auth`); use `--schema=public` for the authorized role, not a claim of complete platform backup. Fresh catalogue release dump `/home/ubuntu/careeruttsav-db-backups/pre-catalogue-release-a6a90a6-brl24y/production-public.dump` (1,079,400 bytes), SHA256 verified, `pg_restore --list` and `pg_restore --file=/dev/null` passed; 10 required table-data entries checked. Earlier reconciliation dump `/home/ubuntu/careeruttsav-db-backups/pre-seminar-reconciliation-public-tmU5A2/production-public.dump` (1,037,826 bytes). Neither was a test restore. Obtain a fresh, verified backup before any historical reconciliation or schema change. No new database backup was required for the UI-only pagination deployment. Use the verified database destination guard, and never print the URL or credentials.
 
 ---
 
@@ -502,27 +540,153 @@ WhatsApp channel invite migration, post-registration QR timestamp, campaigns fou
 
 **Deploy order:** disposable migrate → production migrate → deploy **Admin** → deploy **Partner** → upload PDF → production stall emails.
 
-## 10. Open items and TO VERIFY
+## 9p. Seminar catalogue, reporting and WhatsApp registration release (8 December 2026)
 
-- Full Partner production SHA: `git rev-parse HEAD` on `/var/www/careeruttsav/partner`.
-- Exact 30 November backup dump filename on EC2.
-- Meta WhatsApp display name review status (was pending 25 Nov 2026).
-- Meta template `career_uttsav_food_coupons` approved and language `en` matches Business Manager.
-- Batch 2 operator deploy: Supabase backup, then `migrate deploy` for `20261130180000`–`20261130200000` (and any earlier Batch 2 migrations not yet on production).
-- Admin browser smoke: use `node scripts/run-disposable-dev.mjs` then sign in at port **3010** (or staging post-deploy); `/coupons`, `/food` camera, `/gate`, Food Operator vs Gate Operator.
-- Live WhatsApp bot E2E on current Admin SHA (not re-confirmed in Batch 1 closure).
-- Website SHA / need for coordinated static deploy after Admin `6decee8`.
-- Partner inline SPOC UI smoke on staging after §9i ships (not re-run on production in this pass).
+**Status:** Admin `a6a90a6` deployed with local/public HTTP 200, artwork checksum and dependencies verified in the operator transcript. The compatible Website seminar update `f0fca95efbee7a7307c7bd2c1e1b7bc5d8ddf4bd` was pushed and is included in the latest verified Website descendant `27f04a0`. Partner code unchanged for this release. No schema migration. Live authenticated business-flow acceptance is not fully evidenced here.
+
+### Canonical seminar contract
+
+Event `evt-001`, 14 current selectable seminars; Admin reporting includes 15 filters (14 active + historical Funding). Use stable IDs `sem-2026-01` through `sem-2026-14`; preserve historical selections, report one-to-many legacy mappings once per student per category, and do not truncate older students with more than three preferences. Website chips have `data-seminar-id`; new payload pairs `seminarIds` with `seminarInterests`; backend validates counts/ID-title consistency and still accepts legacy website title-only payloads. Admin catalogue does not overwrite existing master records on startup. Partner consumes existing dynamic seminar API. Key files: `lib/career-uttsav-2026-seminar-catalogue.ts`, `lib/registration-seminar-reporting.ts`, `lib/registration-validation.ts`, `lib/server/registration-prisma-store.ts`.
+
+| ID suffix | Public session (19–20 Dec 2026) | Date | IST slot | Hall | Panelist slots |
+|---|---|---|---|---|---:|
+| 01 | Do What You Love — Passion, Purpose and Profession | 19 Dec | 09:30–11:15 | A1 | 0 |
+| 02 | Engineering Next — New-Age Branches and Careers | 19 Dec | 11:30–12:45 | A1 | 4 |
+| 03 | Design and Architecture — Creativity Meets Technology | 19 Dec | 11:50–12:50 | A2 | 3 |
+| 04 | Management Reimagined — Building Future Leaders | 19 Dec | 13:05–14:20 | A1 | 4 |
+| 05 | Liberal Arts — Careers, Myths and Facts | 19 Dec | 13:10–14:10 | A2 | 3 |
+| 06 | Commerce and Finance — Future Careers and FinTech | 19 Dec | 14:35–15:50 | A1 | 4 |
+| 07 | Study Abroad — Global Pathways and Opportunities | 19 Dec | 14:30–15:30 | A2 | 3 |
+| 08 | Medicine and Health Sciences — Career Choices, Myths and Facts | 20 Dec | 10:15–11:35 | A1 | 4 |
+| 09 | Building a Career in Law — Emerging Opportunities | 20 Dec | 10:30–11:30 | A2 | 3 |
+| 10 | Entrepreneurship and Leadership — Startups and Innovation | 20 Dec | 11:50–13:05 | A1 | 4 |
+| 11 | Serving the Nation in Uniform — Careers in Defence Services | 20 Dec | 11:50–12:50 | A2 | 0 |
+| 12 | Engineering in the Age of AI — Future Technologies and Careers | 20 Dec | 13:25–14:40 | A1 | 4 |
+| 13 | Beyond the Usual — Exploring Offbeat Careers | 20 Dec | 13:15–15:15 | A2 | 3 |
+| 14 | The Art and Science of Acing Board Exams — Planning Practice Performance | 20 Dec | 15:15–16:30 | A1 | 0 |
+
+Display titles above are human-readable, not exact database title literals. Production master `sem-2026-10` was observed with typo `ENTERPRENEURSHIP AND LEADERSHIP - Startups and Innovation `; fixture tolerates the actual title/whitespace, UI uses correct spelling. Do not silently edit the master ahead of reconciliation. Historical `How to Fund Your Higher Education` is not an active seminar option; preserve its reporting visibility and null seminar ID where required.
+
+### WhatsApp changes
+
+- Meta template quick reply (`type: "button"`, `button.text`/`payload`) now recognised; registration quick reply reuses existing Register Now flow. Unknown replies ignored, opt-out first, duplicate webhook protection preserved. Existing interactive Let's Go unchanged. Optional `WHATSAPP_TEMPLATE_REGISTRATION_QUICK_REPLY_PAYLOADS`; no required env change.
+- Approved seminar artwork: `public/whatsapp/career-uttsav-2026-seminars-v2.png` — 947,275 bytes, 1426×1103, SHA256 `de6762354639d24426a4a174ddfd7dd96a15e837e9e409b451fa4fac9078ae6c`. Exact original asset verified on EC2 at deploy; avoid compressed replacements. Runtime caches bytes in process; fresh Meta upload per send; process restart refreshes artwork cache.
+- `selectedSeminarIds` supports legacy arrays and v2 object `{seminarIds, artworkCatalogueVersion, artworkCatalogueAcknowledged}`. Stale flows refresh artwork and require explicit OK before parsing numeric choices; slot 11 Defence notice and completion guard. Older code may not understand the v2 object: assess live writes before rolling back to `f32a817` or older. Current pagination rollback to `a6a90a6` retains v2 support.
+- FAQ schedule/knowledge JSON updated; venue pin, QR ownership, completed registrant handling and follow-up topic continuity were prior design requirements. FAQ flags are `WHATSAPP_FAQ_ENABLED`, `WHATSAPP_FAQ_AI_ENABLED`, `WHATSAPP_FAQ_AI_ALLOWLIST`. Latest earlier report had both flags true with a four-number pilot allowlist; **recheck live configuration without printing allowlist numbers**. Do not assume public AI enablement or a model switch. No unapproved AI budget increase or broadening of pilot scope.
+
+**Test evidence:** Cursor acceptance reported 1,533 default tests passed, 33 skipped; separate loopback PG integration 33/33; Partner 103/103; build and TypeScript passed. ESLint configuration fixed, unrelated existing hooks violations noted. Website desktop/mobile preview tested; authenticated Admin/Partner UI not fully exercised by Cursor. The final clean WSL build used Node 20.19.6; Prisma streams-local emitted an engine warning requiring >=22 but build succeeded. Do not upgrade Node on production as part of an unrelated change.
+
+## 9q. Historical seminar preference reconciliation — pending verification / apply
+
+**Important:** The new code and scripts were deployed; no evidence in this conversation confirms that the production reconciliation itself was executed. Previous READY dry run was 8 Dec, before later traffic and releases. Do not mistake deployment for data reconciliation. Do not reuse its fingerprint or earlier counts as current facts.
+
+- CLI `scripts/reconcile-registration-seminar-preferences.ts`; implementation `lib/server/seminar-preference-reconciliation/` (`aliases`, `catalogue`, `load`, `plan`, `validate`, `collisions`, `fingerprint`, `execute`, `manifest`, `database-destination`). Modes `--dry-run`, `--apply`, `--rollback`; inspect exact parser/help from current checkout before building operator commands.
+- Scope only `evt-001` confirmed student preferences in `registration_seminars`, not registrations, master seminars, partners, payments, attempts or completed WhatsApp conversations. 36 approved alias mappings. `Careers in Management & Entrepreneurship` maps to 04+10; `New-age Engineering Careers` maps to 02+12. Preserve legitimate selections above 3, deduplicate equivalent mapped targets, retain existing correct links.
+- Exactly five approved unlinked Defence-to-Funding corrections: `CU-BLR-2026-00247`, `CU-BLR-2026-00328`, `CU-BLR-2026-00343`, `CU-BLR-2026-00420`, `CU-BLR-2026-00449` → `How to Fund Your Higher Education`, `seminarId = NULL`. Previously 21 existing Defence-linked preferences frozen; existing historical Funding null links unchanged. Any other unexpected unlinked Defence preference blocks apply. Earlier counts are historical, not a current plan.
+- `registration_seminars` fields `id`, `registrationId`, `seminarId` nullable, `seminarTitle`; uniqueness `(registrationId, seminarTitle)`. Planner validates live 14 master titles and slots. Executor serializable transaction, row locks, before-state and fingerprint checks, collision-safe deletes→updates→inserts, final exact multiset verification. Protected manifest written pending before transaction then committed after; inspect crash ambiguity rather than blindly retrying. Rollback requires committed manifest and conflict validation; do not restore whole DB for routine app rollback.
+- Previous dry run was READY with zero catalogue blockers, not permission to apply. Reconfirm production destination, take fresh verified `public` backup, run fresh **read-only** dry run for `evt-001`, inspect counts, unresolved/ambiguity/collisions and fingerprint, then get explicit operator approval. Apply uses matching fingerprint, event confirmation, protected manifest path and backup acknowledgement (inspect actual flag names). Active traffic can invalidate the plan; abort and re-review if fingerprint changes. Final read-only verification required. Never paste manifest PII or credentials into chat.
+- Production identity: authorized Supabase pooler, port 5432, DB `postgres`, expected project-ref SHA256 `488287d089b8845f8d22edf7bdc54adca80ef9589644aac0ea8e1d2dfb40d8ba`. This is **not** the reconciliation fingerprint. Verify against configured connection using the existing safe parser/guard. No live writes through Cursor without explicit authorization. Use only loopback disposable DB for regression tests.
+
+## 9r. Manual partner branding — CLOSED (9 December 2026)
+
+**Status:** Website `27f04a0eacec36ae893ba2e290190d9818680921` deployed successfully; operator confirmed everything updated live. Prior Website sponsor-only commit/rollback `5af27c6b72a302d9d504c4c405a3467ae920e00b`. Static website only: no Admin/Partner/WhatsApp/database changes and no PM2/Nginx restart. Existing logo assets intentionally retained in repository; obsolete logos removed **from visible website only**, not deleted from disk or Git. Automation explicitly cancelled.
+
+**Audit:** confirmed `evt-001` partners = 32 including Test Partner (`ve72ta0tk`), 31 after exclusion. RV University absent from confirmed CRM list but explicitly retained as public Co-Presenting sponsor; final website 32 unique institutions. Admin source `Partner.stage = 'Confirmed'`, `PartnerEventLink` event membership, `PartnerEventPartnership` custom tier or tier; website `portalWebsiteUrl`; logos from `portalDocuments[]` `kind === 'logo'` (storage path, legacy URL or inline PES data). 29 uploaded logos and 25 submitted URLs in the audit. Only read-only authorized logo retrieval; no financial or contact data used.
+
+**Implementation:** `index.html` single static catalogue feeds desktop/mobile main marquee (32 unique), registration overlay Presenting (Sapthagiri), Co-Presenting (DSU, RV), and Other Partners (29; desktop rows 15/14, narrow 29). Intentional scroll duplicates only. Root cause of non-clickable logos: old prototype-mode external-link handler called `preventDefault()` on external anchors. Both `.partner-logo-link` and `.allow-external` exempt these links; use `target="_blank"`, `rel="noopener noreferrer"`. Do not remove unrelated link restrictions. Mobile slots fixed 148×52 below 700px, object-fit contain. All 32 images loaded, click activations not cancelled; representative external pages and overlay/keyboard tested. Operator accepted live display/clicks; not a claim all third-party sites are reachable.
+
+**Published assets:** 30 local images under `img/partners/confirmed/`, plus existing root `dsu-logo.png` and `rv-university-logo.png` = 32. Combined 3,121,844 bytes per report. Five supplied PDF-to-JPG conversions replaced previous artwork (Alliance, Amity, Amrita, East Point, Ramaiah); BMS partner PDF rendered with PyMuPDF to 1600×393, 279,578 B. DSU approved logo retained. Six original local source images remain untracked (`allliance-logo.jpg`, `amity-logo.jpg`, `amrita-logo.jpg`, `dayanand-logo.png`, `east-point-logo.jpg`, `ramaiah-logo.jpg`); not deployed or deleted. K2 Learning and IES organiser footer unchanged. All 14 seminar IDs and registration/tracking code preserved.
+
+### Current static partner catalogue (public links)
+
+Partner-submitted destinations take priority even if a specific admissions page; do not replace independently. Nitte correction approved; BITS Dubai DNS failure explicitly retained by operator. Other missing links sourced and identity checked during branding work. Do not automatically synchronise or modify CRM records.
+
+| Institution | Current website destination |
+|---|---|
+| Alliance University | https://www.alliance.edu.in/ |
+| Amity University | https://www.amity.edu/bengaluru/ |
+| Amrita Vishwa Vidyapeetham | https://aeee.amrita.edu |
+| Army Institute of Fashion and Design | https://www.aifd.edu.in/ |
+| BITS Pilani Dubai | https://www.bitspilanidubai.ae/ (known DNS failure; retain unless operator approves change) |
+| BMS Group of Institutions | https://bmscollege.ac.in/ |
+| Buddy4Study | https://www.buddy4study.com/ |
+| CLATutor | https://www.clatutor.com/ |
+| CMR University | https://cmr.edu.in/ |
+| Dayananda Sagar University | https://dsu.edu.in/ |
+| Don Bosco Group of Institutions | https://dbit.edu.in/ |
+| DSATM | https://dsatm.edu.in/ |
+| East Point | https://www.eastpoint.ac.in/ |
+| EIMR | https://eimrglobal.org/ |
+| FLAME University | https://www.flame.edu.in/ |
+| IES | https://www.iesonline.co.in/ |
+| ISME | https://www.isme.in/ |
+| Jain University | https://www.jainuniversity.ac.in/ |
+| Kalvium | https://www.kalvium.com/ |
+| Krupanidhi | https://www.krupanidhi.edu.in/ |
+| Nitte University | https://nitte.edu.in/ |
+| O.P. Jindal Global University | https://jgu.edu.in/ |
+| Parul University | https://www.paruluniversity.ac.in/ |
+| PES University | https://pes.edu/ |
+| Polaris School of Technology | https://polariscampus.com/ |
+| Quad AI | https://www.quadcse.com/ |
+| Ramaiah University | https://www.msruas.ac.in/ |
+| REVA University | https://www.reva.edu.in/ |
+| RV University | https://rvu.edu.in/ |
+| Sapthagiri NPS University | https://www.snpsu.edu.in/ |
+| Sheshadripuram | https://www.set.edu.in/ |
+| TC Global | https://www.thechopras.com/ |
+
+## 9s. Admin pagination release and current deployment playbook (9 December 2026)
+
+### Pagination — deployed, operator reported done
+
+Admin commit `c8427bb63529337fd549e2aa391aa3302489a969`, previous `a6a90a63bd530fd51a19a66baba6bad85f68918e`. Four files changed: `constants/index.ts` (`DEFAULT_TABLE_PAGE_SIZE = 50`, `tablePageWindow()`), `features/registrations/registrations-list.tsx`, `components/shared/pagination.tsx`, `lib/table-page-window.test.ts`. All registration types and partial registrations use 50 instead of 10; Universities remains 8, WhatsApp seminar list 8, other loaded-list pages unchanged. `getAll()` / `getPartial()` still load full set; filtering/sorting then client-side slicing; exports full filtered set; no API/database changes or bulk-action scope change. For 506 rows: 1–50, 51–100, 501–506; 11 pages. 2 unit tests and TypeScript passed. Authenticated local browser was not available. Operator reported deployment done; no final cutover output or separate UI acceptance was supplied, so confirm as needed without unnecessarily redeploying.
+
+### Infrastructure and release evidence
+
+- EC2 root filesystem 48 GB usable, 44 GB used, 3.7 GB free (93%); RAM 1.9 GiB total, 274 MiB available at 9 Dec preflight, swap 3 GiB with 1.5 GiB used. Avoid heavy on-host builds and dependency installations. Other live services must remain running (Partner, GRJIS, K2 web, K2Fi, TAC).
+- Admin live dependency tree 1.2 GB; `.next` 19 MB excluding cache; generated Prisma client 3.2 MB. 9 Dec lockfile hashes matched old live and new commits, no changes to `package.json`, `package-lock.json`, `prisma/`. Reused dependencies and Prisma client.
+- 8 Dec full Linux build/release: WSL `/home/marte/careeruttsav-build-imLGeS/admin`; EC2 release `/home/ubuntu/careeruttsav-release-a6a90a6`, full archive 298 MB, build ID `2WLIuIO4y2C3fF1UCPEna`. Rollback `/home/ubuntu/careeruttsav-release-a6a90a6/rollback-f32a817` contains previous build/dependencies/Prisma. Directory total ~1.5 GB. Do not blindly remove.
+- 9 Dec lightweight release: WSL `/home/marte/careeruttsav-build-c8427bb-jUJQPd/admin`, package directory `/home/marte/careeruttsav-release-c8427bb`; EC2 `/home/ubuntu/careeruttsav-release-c8427bb`, `admin-build.tar.gz` ~3.6 MB, total ~3.7 MB, staged `.next` 19 MB. Verified SHA256 manifest, exact commit, lockfile and build ID `ZnnErwPEwCvUi-OJ64bRz`. Intended rollback `/home/ubuntu/careeruttsav-release-c8427bb/rollback-a6a90a6` contains prior `.next` and commit marker; verify actual contents before use. Precutover campaign read-only count 7 COMPLETED, no active campaigns. Prior live root local/public HTTP 200.
+- 8 Dec cutoff transcript verified prior release started on second health check, HTTP 200 public. 9 Dec operator said done, not independently checked again. Untracked Admin `.env.local.backup-*` and `tatus --short` are historical host files; preserve, do not expose contents or run broad cleanup. Website untracked `robots.txt` and `sitemap.xml` must be preserved.
+
+### Deployment workflow — use this rather than old build-on-EC2 instructions
+
+1. Operator runs Git commits/pushes on `main` after reviewing targeted diff and clean tracked tree. Cursor does not commit/push/deploy. Verify remote SHA explicitly (local `git rev-parse HEAD` alone does not prove push).
+2. Build in isolated WSL Linux directory from `git archive` of exact approved commit. `export PATH="$HOME/.local/node/bin:$PATH"`; Node 20.19.6 / npm 10.8.2 observed. `npm ci --no-audit --no-fund`, `prisma generate` with dummy loopback URL, `env -i HOME="$HOME" PATH="$PATH" NEXT_TELEMETRY_DISABLED=1 npm run build`. No production env/credentials in build. Inspect whether build-time `NEXT_PUBLIC_*` is needed for future features; do not silently omit required public config. Build success, not automatic live correctness.
+3. Compare dependency/lockfile/schema scope. When unchanged and current production dependencies verified, transfer `.next` only, excluding `.next/cache`; include commit text, build ID, lockfile checksum and `SHA256SUMS.txt`. If dependencies changed, package matching Linux `node_modules` and generated Prisma as needed (no Windows binaries). 8 Dec ESLint tree differences caused conservative dependency check to fail; full package used safely. Do not assume future dependency compatibility.
+4. Transfer via SSH/SCP from WSL to `ubuntu@65.2.156.37`. Existing key path `~/.ssh/careeruttsav-deploy-20261208` was missing on multiple occasions, requiring regeneration and public key authorization via AWS browser terminal. Check it first. Generate Ed25519 if required; append **public** key only to authorized_keys, preserve existing keys, chmod directory 700 / file 600, verify SSH host identity and test connection. Do not open port 22 broadly, print private key, or assume S3 exists. Prefer revoking specifically obsolete temporary keys after confirming alternative access; do not remove all authorized keys. S3 not required.
+5. AWS stage: `export PATH="$HOME/.nvm/versions/node/v20.19.6/bin:$PATH"`; verify checksums, exact old/new Git SHAs, tracked clean tree, same filesystem for moves, available disk, Node/architecture, lockfile and staged build ID; fetch approved main but do not merge before cutover. Verify staged files. Abort on mismatch.
+6. Check WhatsApp campaigns with existing `pg`/`dotenv` using read-only transaction against verified Admin production destination: `SELECT status::text AS status, COUNT(*)::int AS count FROM whatsapp_campaigns GROUP BY status ORDER BY status`. Do not start a new campaign during cutover; count snapshot does not guarantee no new traffic. No secrets or PII in output.
+7. Controlled cutover: stop **only** `careeruttsav-admin`, `git merge --ff-only` approved commit, move current `.next` into private rollback directory, move staged `.next` into live app, verify commit/build ID, restart Admin, retry local port 3002 and check public HTTPS. Keep `.env.local`, existing dependencies and generated Prisma if compatible. No unrelated process restart. Preserve older rollback artifacts until acceptance. Automatic rollback may restore old tracked SHA and `.next` on local health/cutover failure; verify actual recovery and app/data compatibility. Do not restore database for an application-only rollback. Public HTTP failure requires investigation even if local health passed. Do not mistake HTTP 200 for authenticated workflow acceptance.
+8. Static Website releases: exact Git fetch + fast-forward in `/var/www/careeruttsav/website`; preserve untracked files and original assets. Compare deployed/public HTML, check assets and 14 seminar IDs; hard refresh and test real clicks and mobile/registration overlay. No build or PM2/Nginx restart needed for ordinary static updates.
+9. Production functional smoke and record SHA, build ID, rollback path, observed failures. Avoid unnecessary real registration submissions or live WhatsApp sends; use designated operator-approved tests. Clean up temporary files/old archives only with explicit operator approval after reviewing rollback needs and free disk.
+
+## 10. Open items and TO VERIFY — current (9 December 2026)
+
+**No partner automation work is requested.** There is no new development task assigned yet; continue with the operator's next requirement, not an unsolicited implementation.
+
+- Confirm current Admin production SHA/build ID and authenticated pagination (50 per page, partial tab, next/previous, search/filter, export) if not already exercised. Operator reported deployment done; staged/preflight evidence complete, final cutover log not attached.
+- Historical seminar preference reconciliation: verify whether apply ever occurred; absent proof treat as pending. Follow §9q (fresh backup/dry run/review/authorization). No stale fingerprint, no automatic production data changes. This remains separate from successfully deployed catalogue and website branding.
+- Confirm latest Partner production full SHA and actual PM2 cwd; prior 30 Nov hash is historical.
+- Verify latest production migration ledger **read-only** before claiming Batch 2/Exotel/stall migrations are applied or pending. Older sections are preserved implementation history, not a directive to run migrations. No blanket migrate-deploy; inspect what would be applied and approve explicitly.
+- Confirm production status, if relevant to next task, of dated local features in §9b–§9o (attendance, coupons, growth scheduling, SPOC, portal performance, temporary password, seminar management, Exotel, stall allocation/PDF). The supplied handoff and recent outputs do not establish individual deployment/acceptance for these features. Do not redo work solely because an old note says uncommitted.
+- If needed: Meta template `career_uttsav_food_coupons` approval and `en` language, display-name review, physical camera and authenticated role smoke for `/gate`, `/food`, `/coupons`. Do not initiate production sends as part of audit.
+- Current Admin catalogue/WhatsApp quick reply/QR/FAQ authenticated E2E, Partner seminar view and 15 reporting filters: not fully evidenced by HTTP health; confirm with approved test account as needed. Recheck FAQ pilot flags/model only if relevant; do not broaden allowlist.
+- Known website exception: BITS Pilani Dubai submitted URL unreachable; deliberately retained. Manual branding otherwise closed, no further cleanup or automation needed.
+- EC2 disk 93%, RAM constrained: plan a separately authorized storage/instance maintenance task if needed. Preserve rollback packages, backups and unrelated applications; do not run broad deletion/PM2 cleanup.
+- Exact 30 Nov backup filename remains historical open item; latest known verified public backups listed in §5. Use fresh backup before production writes/schema changes.
+
+## 11. Operating rules — current
+
+- User Harsh operates Git, production backup/migrations, WSL build/transfer, AWS cutover and critical deployment decisions manually. Cursor implements code and tests locally; provide targeted instructions and an implementation/verification report; no commit/push/deploy unless explicitly authorized.
+- Work on existing `main` unless directed otherwise. Verify correct Cursor workspace before editing; accidental wrong workspace on 9 Dec produced an approval prompt, operator confirmed no changes. Never alter unrelated projects or discard existing changes.
+- Local database testing: only designated loopback disposable `career_uttsav_batch1_test` and verified test env; never target production or K2Fi DB. No reading unrelated K2Fi environment files; old one-time credential authorization expired. For local authenticated dev use isolated disposable wrapper and block Meta sends.
+- Never print `.env.local`, private keys, mobile numbers, signed storage URLs, tokens, manifests containing personal data or connection strings. No `migrate dev` on production; no unapproved DB writes or production WhatsApp sends.
+- Prefer small scoped diffs, actual browser interaction tests (not just href attributes), TypeScript/relevant tests, clean Linux build, exact SHA and checksum validation, rollback before restart. Distinguish Cursor reported tests, operator reported success, host logs and still-pending checks.
+- Do not add automatic partner synchronisation; operator explicitly dropped it. Preserve current approved static catalogue and source images unless a future request changes them. “Remove logos” refers to public display, not deleting assets.
+- Handoff is a living document; supersede obsolete snapshot and open items while preserving dated historical evidence. Keep latest production state, test limitations, rollbacks and operator decisions accurate.
 
 ---
 
-## 11. Operating rules (unchanged)
-
-- No automatic production pipeline; operator runs Git, backup, migrate, build, PM2.
-- Cursor edits code and this handoff; operator runs deploy unless explicitly delegated in-session.
-- Never print `.env.local` contents; never run `migrate dev` on production.
-- Partner Portal and public site were **not** modified for Batch 1 schema work; Partner release aligns with portal compatibility for the deployed Admin API.
-
----
-
-*End of CAREERUTTSAV_CURRENT_HANDOFF.md*
+*End of CAREERUTTSAV_CURRENT_HANDOFF.md — updated 9 December 2026.*
