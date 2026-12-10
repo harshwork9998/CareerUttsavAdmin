@@ -19,3 +19,21 @@ export function registrationAttributionFromResolved(
     attributionTrackingCode: resolved.trackingCode,
   };
 }
+
+/** Trusted WhatsApp conversation fields — empty lead sub-source is allowed. */
+export function registrationAttributionFromEstablishedRecord(record: {
+  leadSource?: string | null;
+  leadSubSource?: string | null;
+  attributionTrackingCode?: string | null;
+}): RegistrationAttributionSnapshot | null {
+  const leadSource = record.leadSource?.trim() ?? "";
+  const attributionTrackingCode = record.attributionTrackingCode?.trim() ?? "";
+  if (!leadSource || !attributionTrackingCode) {
+    return null;
+  }
+  return {
+    leadSource,
+    leadSubSource: record.leadSubSource ?? "",
+    attributionTrackingCode,
+  };
+}

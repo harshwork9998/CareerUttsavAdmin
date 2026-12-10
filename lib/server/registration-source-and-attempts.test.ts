@@ -827,6 +827,82 @@ describe("registration source and attempts", () => {
       }
     );
 
+    it("persists website attribution for SOCIAL26 with empty lead sub-source", async () => {
+      const phone = "9666666666";
+      const email = "attrib-social26@example.com";
+      const code = "SOCIAL26";
+      storedRegistrations.value = [];
+      __setRegistrationAttemptStoreForTests([]);
+      const token = await verificationToken(phone);
+      const attemptResponse = await createAttempt(
+        new Request("http://localhost/api/registration-attempts", {
+          method: "POST",
+          body: JSON.stringify({
+            eventId: CURRENT_EVENT_ID,
+            phone,
+            name: "Social Lead",
+            email,
+            phoneVerificationToken: token,
+            trackingCode: code,
+          }),
+        })
+      );
+      expect(attemptResponse.status).toBe(200);
+      const { attemptId } = (await attemptResponse.json()) as {
+        attemptId: string;
+      };
+      expect(
+        (await listRegistrationAttempts())[0]?.attributionTrackingCode
+      ).toBe(code);
+
+      const completed = await createRegistrationForApi(
+        {
+          ...studentBody({
+            phone,
+            email,
+            studentName: "Social Lead",
+          }),
+          trackingCode: code,
+          phoneVerificationToken: token,
+          attemptId,
+        },
+        new Request("http://localhost/api/registrations"),
+        { isAdminRequest: false }
+      );
+      expect(completed.ok).toBe(true);
+      if (completed.ok && completed.registration.kind === "student") {
+        expect(completed.registration.source).toBe("WEBSITE");
+        expect(completed.registration.leadSource).toBe("Social Media");
+        expect(completed.registration.leadSubSource).toBe("");
+      }
+    });
+
+    it("ignores untrusted client-supplied lead source without a valid tracking code", async () => {
+      const phone = "9777777777";
+      const email = "fake-lead-source@example.com";
+      storedRegistrations.value = [];
+      __setRegistrationAttemptStoreForTests([]);
+      const token = await verificationToken(phone);
+      const completed = await createRegistrationForApi(
+        {
+          ...studentBody({ phone, email }),
+          leadSource: "Social Media",
+          leadSubSource: "Paid Ads",
+          phoneVerificationToken: token,
+        } as ReturnType<typeof studentBody> & {
+          leadSource: string;
+          leadSubSource: string;
+        },
+        new Request("http://localhost/api/registrations"),
+        { isAdminRequest: false }
+      );
+      expect(completed.ok).toBe(true);
+      if (completed.ok && completed.registration.kind === "student") {
+        expect(completed.registration.leadSource).toBeNull();
+        expect(completed.registration.leadSubSource).toBeNull();
+      }
+    });
+
     it("does not block registration when tracking code is invalid", async () => {
       const phone = attributionPhones[3]!;
       const email = "unattrib@example.com";

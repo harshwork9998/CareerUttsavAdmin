@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  buildLeadAttributionTrackingUrl,
   LEAD_ATTRIBUTION_PLACEMENTS,
   normalizeLeadAttributionTrackingCode,
 } from "@/lib/lead-attribution/placements";
@@ -10,12 +11,25 @@ import {
 } from "@/lib/lead-attribution/resolve";
 
 describe("lead attribution placements", () => {
-  it("defines the three overhead marketing placements", () => {
+  it("defines four active marketing placements including SOCIAL26", () => {
     expect(LEAD_ATTRIBUTION_PLACEMENTS.map((p) => p.trackingCode).sort()).toEqual(
-      ["AUTO-IN26", "AUTO-OUT26", "CABS26"].sort()
+      ["AUTO-IN26", "AUTO-OUT26", "CABS26", "SOCIAL26"].sort()
     );
     const sources = new Set(LEAD_ATTRIBUTION_PLACEMENTS.map((p) => p.leadSource));
-    expect(sources).toEqual(new Set(["Overhead Marketing"]));
+    expect(sources).toEqual(new Set(["Overhead Marketing", "Social Media"]));
+  });
+
+  it("resolves SOCIAL26 with empty lead sub-source", () => {
+    const resolved = resolveActiveLeadAttribution("SOCIAL26");
+    expect(resolved).toEqual({
+      trackingCode: "SOCIAL26",
+      leadSource: "Social Media",
+      leadSubSource: "",
+    });
+    expect(resolveActiveLeadAttribution("social26")?.trackingCode).toBe("SOCIAL26");
+    expect(buildLeadAttributionTrackingUrl("SOCIAL26")).toBe(
+      "https://careeruttsav.in/?ref=SOCIAL26"
+    );
   });
 
   it("normalizes tracking codes case-insensitively", () => {

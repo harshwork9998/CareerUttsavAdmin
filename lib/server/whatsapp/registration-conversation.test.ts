@@ -251,25 +251,34 @@ describe("whatsapp registration conversation engine", () => {
   it.each([
     [
       "AUTO-IN26",
+      "Overhead Marketing",
       "Auto (Inside)",
       "Hi! I saw Career Uttsav advertised inside an auto and would like to register.",
     ],
     [
       "AUTO-OUT26",
+      "Overhead Marketing",
       "Auto (Outside)",
       "Hi! I came across Career Uttsav on the outside of an auto and would like to register.",
     ],
     [
       "CABS26",
+      "Overhead Marketing",
       "Cabs",
       "Hi! I came across Career Uttsav through a cab advertisement and would like to register.",
     ],
+    [
+      "SOCIAL26",
+      "Social Media",
+      "",
+      "Hi! I came across Career Uttsav on social media and would like to register.",
+    ],
   ] as const)(
     "stores lead attribution for configured intro (%s)",
-    (code, subSource, intro) => {
+    (code, leadSource, subSource, intro) => {
       const result = turn(null, { text: intro });
       expect(result.conversation.currentStep).toBe("AWAITING_START");
-      expect(result.conversation.leadSource).toBe("Overhead Marketing");
+      expect(result.conversation.leadSource).toBe(leadSource);
       expect(result.conversation.leadSubSource).toBe(subSource);
       expect(result.conversation.attributionTrackingCode).toBe(code);
       expectWelcomeActions(result.actions);

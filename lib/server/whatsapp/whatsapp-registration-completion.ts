@@ -10,6 +10,7 @@ import {
 } from "@/lib/registration-duplicates";
 import { isStudentRegistration } from "@/lib/registration-kinds";
 import type { CreateStudentRegistrationInput } from "@/lib/registration-validation";
+import { registrationAttributionFromEstablishedRecord } from "@/lib/lead-attribution/snapshot";
 import { findInProgressWhatsAppRegistrationAttempt } from "@/lib/server/registration-attempt-store";
 import {
   createStudentRegistration,
@@ -523,15 +524,7 @@ export async function completeWhatsAppRegistrationForConversation(
     null;
 
   const attributionSnapshot =
-    record.leadSource &&
-    record.leadSubSource &&
-    record.attributionTrackingCode
-      ? {
-          leadSource: record.leadSource,
-          leadSubSource: record.leadSubSource,
-          attributionTrackingCode: record.attributionTrackingCode,
-        }
-      : null;
+    registrationAttributionFromEstablishedRecord(record);
 
   const createResult = await createStudentRegistration(
     buildStudentRegistrationInput(

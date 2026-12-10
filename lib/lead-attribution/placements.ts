@@ -33,6 +33,14 @@ const RAW_PLACEMENTS: LeadAttributionPlacement[] = [
       "Hi! I came across Career Uttsav through a cab advertisement and would like to register.",
     isActive: true,
   },
+  {
+    trackingCode: "SOCIAL26",
+    leadSource: "Social Media",
+    leadSubSource: "",
+    whatsappIntroMessage:
+      "Hi! I came across Career Uttsav on social media and would like to register.",
+    isActive: true,
+  },
 ];
 
 export function normalizeLeadAttributionTrackingCode(value: string): string {

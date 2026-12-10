@@ -24,6 +24,22 @@ describe("public lead attribution API", () => {
     expect(body.whatsappPrefill).toContain("inside an auto");
   });
 
+  it("resolves SOCIAL26 with empty lead sub-source", async () => {
+    const res = await GET(
+      new Request("http://localhost/api/public/lead-attribution?ref=social26")
+    );
+    const body = await res.json();
+    expect(res.status).toBe(200);
+    expect(body).toMatchObject({
+      active: true,
+      trackingCode: "SOCIAL26",
+      leadSource: "Social Media",
+      leadSubSource: "",
+      trackingUrl: "https://careeruttsav.in/?ref=SOCIAL26",
+    });
+    expect(body.whatsappPrefill).toContain("social media");
+  });
+
   it("returns inactive for unknown codes without erroring", async () => {
     const res = await GET(
       new Request("http://localhost/api/public/lead-attribution?ref=NOPE")

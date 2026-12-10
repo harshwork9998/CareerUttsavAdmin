@@ -266,6 +266,47 @@ describe("whatsapp registration completion", () => {
     ).toBe(false);
   });
 
+  it("passes SOCIAL26 attribution snapshot with empty lead sub-source into registration", async () => {
+    loadConversationMock.mockResolvedValue({
+      ...readyConversation,
+      leadSource: "Social Media",
+      leadSubSource: "",
+      attributionTrackingCode: "SOCIAL26",
+    });
+
+    await completeWhatsAppRegistrationForConversation("919876543210");
+
+    expect(createStudentRegistrationMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        trustedInternalRegistration: true,
+        attributionSnapshot: {
+          leadSource: "Social Media",
+          leadSubSource: "",
+          attributionTrackingCode: "SOCIAL26",
+        },
+      })
+    );
+  });
+
+  it("does not pass attribution snapshot when lead source or tracking code is missing", async () => {
+    loadConversationMock.mockResolvedValue({
+      ...readyConversation,
+      leadSource: null,
+      leadSubSource: "",
+      attributionTrackingCode: "SOCIAL26",
+    });
+
+    await completeWhatsAppRegistrationForConversation("919876543210");
+
+    expect(createStudentRegistrationMock).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        attributionSnapshot: null,
+      })
+    );
+  });
+
   it("reuses already resolved seminar titles when the saved record has none", async () => {
     createStudentRegistrationMock.mockResolvedValue({
       ok: true,
