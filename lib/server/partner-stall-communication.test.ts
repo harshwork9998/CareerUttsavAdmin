@@ -10,6 +10,44 @@ import { sanitizePartnerEmailHtml } from "@/lib/server/partner-email-html-saniti
 import { resetStallSendGuardForTests } from "@/lib/server/partner-stall-send-guard";
 import type { Partner } from "@/types";
 
+function partnerWithTwoStalls(): Partner {
+  const base = partnerWithStall();
+  return {
+    ...base,
+    id: "p-two-stalls",
+    name: "Sample Multi-Stall Partner",
+    portalFasciaName: "SAMPLE FASCIA BRANDING",
+    eventPartnerships: [
+      {
+        eventId: "evt-001",
+        deliverables: [
+          {
+            id: "d1",
+            key: "stallSize",
+            label: "Stall",
+            included: true,
+            option: "6 (3x2)",
+          },
+        ],
+        seminarSlotCount: 0,
+        stallAllocations: [
+          {
+            identifier: "SP 15",
+            identifierKey: "sp 15",
+            resolvedStallSizeOption: "6 (3x2)",
+          },
+          {
+            identifier: "DP 3",
+            identifierKey: "dp 3",
+            stallSizeOption: "12 (4x3)",
+            resolvedStallSizeOption: "12 (4x3)",
+          },
+        ],
+      },
+    ],
+  };
+}
+
 function partnerWithStall(): Partner {
   return {
     id: "p1",
@@ -84,6 +122,28 @@ function partnerWithStall(): Partner {
 }
 
 describe("stall allocation email", () => {
+  it("uses one template for multiple stalls with shared logistics and per-stall specs", async () => {
+    const partner = partnerWithTwoStalls();
+    const draft = await buildStallCommunicationComposerDraft({ partner });
+    expect(draft.ok).toBe(true);
+    if (!draft.ok) return;
+    const { html } = draft;
+    expect(html).toContain("SP 15");
+    expect(html).toContain("DP 3");
+    expect(html).toContain("3 × 2 m");
+    expect(html).toContain("4 × 3 m");
+    expect(html).toContain("12 m²");
+    expect(html).toContain("SAMPLE FASCIA BRANDING");
+    expect(html).toContain("Princess Golf, Gate No. 9");
+    expect(html).toContain("9:00 AM &ndash; 5:00 PM");
+    expect(html).toContain("18th December around 5 PM");
+    expect(html).toContain("flex printing, TV");
+    expect(html).toContain("Lunch Passes");
+    expect(html).toContain("No hard passes will be issued at the event");
+    expect(html.match(/Event Details/g)?.length).toBe(1);
+    expect(html.match(/Lunch Passes/g)?.length).toBe(1);
+  });
+
   it("renders compact allocation HTML with PDF CTA and CID logo", () => {
     const partner = partnerWithStall();
     const stalls = partner.eventPartnerships![0].stallAllocations!.map((row) => ({

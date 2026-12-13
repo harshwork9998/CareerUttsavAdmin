@@ -85,11 +85,11 @@ export function buildStallAllocationEmailDraft(
                 </tr>
                 <tr>
                   <td valign="top" width="28" style="width:28px;padding:0 0 8px 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45;color:#E5372B;font-weight:700;">&#10003;</td>
-                  <td valign="top" style="padding:0 0 8px 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45;color:#3A3742;"><strong style="color:#14121A;">Venue:</strong> Princess Shrine, Gate No. 9, Palace Grounds, Bengaluru</td>
+                  <td valign="top" style="padding:0 0 8px 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45;color:#3A3742;"><strong style="color:#14121A;">Venue:</strong> Princess Golf, Gate No. 9, Palace Grounds, Bengaluru</td>
                 </tr>
                 <tr>
                   <td valign="top" width="28" style="width:28px;padding:0 0 8px 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45;color:#E5372B;font-weight:700;">&#10003;</td>
-                  <td valign="top" style="padding:0 0 8px 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45;color:#3A3742;"><strong style="color:#14121A;">Event Timings:</strong> 9:00 AM &ndash; 4:30 PM</td>
+                  <td valign="top" style="padding:0 0 8px 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45;color:#3A3742;"><strong style="color:#14121A;">Event Timings:</strong> 9:00 AM &ndash; 5:00 PM</td>
                 </tr>
               </table>
             </td>
@@ -120,18 +120,8 @@ export function buildStallAllocationEmailDraft(
           <tr>
             <td style="padding:14px 32px 8px 32px;">
               <div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.4;font-weight:700;color:#14121A;padding:0 0 10px 0;">Stall Handover &amp; Event Readiness</div>
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-                <tr>
-                  <td valign="top" width="28" style="width:28px;padding:0 0 8px 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45;color:#E5372B;font-weight:700;">&#10003;</td>
-                  <td valign="top" style="padding:0 0 8px 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45;color:#3A3742;"><strong style="color:#14121A;">Stall Handover:</strong> 18 December 2026, around 3:00 PM</td>
-                </tr>
-                <tr>
-                  <td valign="top" width="28" style="width:28px;padding:0 0 8px 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45;color:#E5372B;font-weight:700;">&#10003;</td>
-                  <td valign="top" style="padding:0 0 8px 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45;color:#3A3742;"><strong style="color:#14121A;">Reporting Time:</strong> 9:00 AM</td>
-                </tr>
-              </table>
-              <p style="margin:10px 0 0 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#3A3742;">We recommend arriving early to allow sufficient time for setup and final preparations before welcoming visitors.</p>
-              <p style="margin:10px 0 0 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#14121A;font-weight:700;">Breakfast is on us!</p>
+              <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#3A3742;">The stalls will be equipped with 1 regular table, 2 chairs, 3 lights and 1 power outlet (15 amps). They will be handed over to you on 18th December around 5 PM for setup and branding arrangements.</p>
+              <p style="margin:10px 0 0 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#3A3742;">The event will run from 9:00 AM to 5:00 PM. We recommend arriving early to allow sufficient time for setup and final preparations before welcoming students and parents.</p>
             </td>
           </tr>
           <tr>
@@ -140,7 +130,7 @@ export function buildStallAllocationEmailDraft(
                 <tr>
                   <td style="padding:16px 18px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#3A3742;">
                     <div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.4;font-weight:700;color:#14121A;padding:0 0 8px 0;">Need Additional Support?</div>
-                    For fabrication, flex printing, or any custom requirements (charged at actuals), you may connect with <strong style="color:#14121A;">FUEL INDIA &ndash; Mr. Rakesh:</strong> <a href="tel:+917022043091" style="color:#E5372B;font-weight:700;text-decoration:none;">70220 43091</a>.
+                    For fabrication, flex printing, TV, or any custom requirements (charged at actuals), you may connect with <strong style="color:#14121A;">FUEL INDIA &ndash; Mr. Rakesh:</strong> <a href="tel:+917022043091" style="color:#E5372B;font-weight:700;text-decoration:none;">70220 43091</a>.
                   </td>
                 </tr>
               </table>
@@ -148,12 +138,17 @@ export function buildStallAllocationEmailDraft(
           </tr>
           <tr>
             <td style="padding:14px 32px 8px 32px;">
+              <div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.4;font-weight:700;color:#14121A;padding:0 0 8px 0;">Lunch Passes</div>
+              <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#3A3742;">Lunch passes for both days are generated through your partner dashboard. Please log in and enter the details of the team attending, and the QR codes will be generated and shared via WhatsApp with them respectively.</p>
+              <p style="margin:10px 0 0 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#3A3742;"><strong style="color:#14121A;">No hard passes will be issued at the event</strong>, so each member of your team will need their QR code generated from the dashboard before they arrive.</p>
+            </td>
+          </tr>
+          <tr>
+            <td style="padding:14px 32px 8px 32px;">
               <div style="font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.4;font-weight:700;color:#14121A;padding:0 0 8px 0;">We&rsquo;re Here to Help</div>
               <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#3A3742;">Should you require any assistance or clarification regarding your participation, please feel free to reach out to us.</p>
               <p style="margin:10px 0 0 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.55;color:#3A3742;">
-                Phone / WhatsApp: <a href="tel:+919113064877" style="color:#E5372B;font-weight:700;text-decoration:none;">91130 64877</a>
-                &nbsp;&middot;&nbsp;
-                <a href="https://wa.me/919113064877" style="color:#E5372B;font-weight:700;text-decoration:none;">WhatsApp</a><br />
+                Phone / WhatsApp: <a href="tel:+919113064877" style="color:#E5372B;font-weight:700;text-decoration:none;">91130 64877</a><br />
                 Email: <a href="mailto:info@careeruttsav.in" style="color:#E5372B;font-weight:700;text-decoration:none;">info@careeruttsav.in</a>
               </p>
             </td>
@@ -184,7 +179,13 @@ export function buildStallAllocationEmailDraft(
   const textLines = [
     `Dear ${greetingName} Team,`,
     "",
-    "Career Uttsav Bengaluru 2026 — stall allocation",
+    "We are delighted to confirm your participation in Career Uttsav Bengaluru 2026.",
+    "",
+    "Event Dates: 19 & 20 December 2026",
+    "Venue: Princess Golf, Gate No. 9, Palace Grounds, Bengaluru",
+    "Event Timings: 9:00 AM – 5:00 PM",
+    "",
+    "Your stall allocation:",
     ...input.stalls.map(
       (stall) =>
         `${stall.identifier}: ${stall.fabrication.dimensionsLabel} (${stall.fabrication.areaLabel})`
@@ -192,9 +193,18 @@ export function buildStallAllocationEmailDraft(
     "",
     `Stall layout: ${BENGALURU_2026_STALL_LAYOUT_DOWNLOAD_URL}`,
     "",
+    "Stall handover: 18th December around 5 PM. Event: 9:00 AM – 5:00 PM.",
+    "Fabrication support: FUEL INDIA – Mr. Rakesh: 70220 43091",
+    "",
+    "Lunch passes: generate QR codes via the partner dashboard before the event.",
+    "",
+    "Phone / WhatsApp: 91130 64877",
+    "Email: info@careeruttsav.in",
+    "",
     "Warm regards,",
     "Neha Choudhary",
     "Team Career Uttsav",
+    "91130 64877",
   ];
   if (fascia) textLines.splice(4, 0, `Fascia: ${fascia}`);
 
