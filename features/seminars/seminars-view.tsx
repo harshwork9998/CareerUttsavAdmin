@@ -42,6 +42,7 @@ import {
   rosterFromPanelistSeats,
   seatDisplayMetaForSeminar,
 } from "@/lib/seminar-partner-seats";
+import { SpeakerInstitutionField } from "@/features/seminars/speaker-institution-field";
 import {
   BRAND,
   INK,
@@ -469,6 +470,10 @@ export function SeminarsView() {
       toast.error(linkedIn.error);
       return;
     }
+    const institutionPartnerId =
+      selectedSpeaker.partnerId === ""
+        ? ""
+        : selectedSpeaker.partnerId || selectedSeatBlock?.partner.id || "";
     panelistSaveMutation.mutate({
       eventId: active.event.id,
       seminarId: active.seminar.id,
@@ -476,10 +481,12 @@ export function SeminarsView() {
       speaker: {
         ...selectedSpeaker,
         linkedinProfile: linkedIn.ok ? linkedIn.value : "",
-        organization: selectedSeatBlock
-          ? selectedSeatBlock.partner.name
+        organization: institutionPartnerId
+          ? selectedSeatBlock?.partner.id === institutionPartnerId
+            ? selectedSeatBlock.partner.name
+            : selectedSpeaker.organization
           : selectedSpeaker.organization,
-        partnerId: selectedSeatBlock?.partner.id,
+        partnerId: institutionPartnerId,
       },
       ifMatchUpdatedAt: activeRoster?.updatedAt,
     });
@@ -1084,20 +1091,37 @@ export function SeminarsView() {
                                   placeholder="https://linkedin.com/in/..."
                                 />
                               </div>
-                              <div className="space-y-1">
-                                <Label className="text-xs">Institution</Label>
-                                <Input
-                                  className="h-9 text-sm"
-                                  value={selectedSpeaker.organization}
-                                  readOnly={Boolean(selectedSeatBlock)}
-                                  onChange={(e) =>
-                                    updateSpeaker({
-                                      organization: e.target.value,
-                                    })
+                              {isModeratorSelected ? (
+                                <div className="space-y-1">
+                                  <Label className="text-xs">Institution</Label>
+                                  <Input
+                                    className="h-9 text-sm"
+                                    value={selectedSpeaker.organization}
+                                    onChange={(e) =>
+                                      updateSpeaker({
+                                        organization: e.target.value,
+                                      })
+                                    }
+                                    placeholder="University or organization"
+                                  />
+                                </div>
+                              ) : (
+                                <SpeakerInstitutionField
+                                  partners={partners}
+                                  eventId={active.event.id}
+                                  seminarId={active.seminar.id}
+                                  panelistSlots={active.seminar.panelistSlots ?? null}
+                                  partnerId={
+                                    selectedSpeaker.partnerId === ""
+                                      ? ""
+                                      : selectedSpeaker.partnerId ||
+                                        selectedSeatBlock?.partner.id ||
+                                        ""
                                   }
-                                  placeholder="University or organization"
+                                  organization={selectedSpeaker.organization}
+                                  onChange={(next) => updateSpeaker(next)}
                                 />
-                              </div>
+                              )}
                               <div className="space-y-1">
                                 <Label className="text-xs">Status</Label>
                                 <Select

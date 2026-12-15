@@ -14,8 +14,9 @@ import {
   upsertSeminarRosterForApi,
   validateSeminarSessionForRoster,
 } from "@/lib/server/seminar-roster-service";
-import { listPartnersForApi } from "@/lib/server/partner-service";
+import { listPartnersForApi, updatePartnerForApi } from "@/lib/server/partner-service";
 import { releasePartnerBlockSeat } from "@/lib/server/seminar-partner-seat-release";
+import { applySpeakerInstitutionChoice } from "@/lib/server/seminar-speaker-claim";
 import {
   runSeminarSessionTransaction,
   SeminarSessionWriteConflict,
@@ -66,6 +67,11 @@ function baseRosterFields(
   };
 }
 
+export type PanelistSeatSavePlan = {
+  nextRoster: SeminarSessionRoster;
+  partnerDrafts?: Map<string, Partner>;
+};
+
 /** @internal Exported for transactional plan unit tests. */
 export function planPanelistSeatSave(
   ctx: SeminarSessionTxContext,
@@ -74,8 +80,10 @@ export function planPanelistSeatSave(
     seminarId: string;
     seatIndex: number;
     speaker: SeminarSpeaker;
+    seminarTitle?: string;
+    now?: string;
   }
-): SeminarSessionRoster {
+): PanelistSeatSavePlan {
   const panelistSlots = ctx.panelistSlots;
   if (panelistSlots == null || panelistSlots < 1) {
     throw new SeminarSessionWriteConflict(409, SEMINAR_SEAT_CAPACITY_FULL);
@@ -91,8 +99,6 @@ export function planPanelistSeatSave(
     panelistSlots
   );
   const block = blockedPartnerForSeat(blocks, input.seatIndex);
-  const partnerLinked = Boolean(block);
-
   const persistedOnly = baseRosterFields(
     ctx.existingRoster,
     input.eventId,
@@ -104,15 +110,27 @@ export function planPanelistSeatSave(
     ctx.existingRoster?.panelists.find(
       (p) => (p.seatIndex ?? -1) === input.seatIndex
     ) ?? null;
+  const previousPartnerId = block?.partner.id ?? previous?.partnerId?.trim() ?? "";
+  const requestedPartnerId =
+    input.speaker.partnerId === undefined
+      ? previousPartnerId
+      : input.speaker.partnerId.trim();
+  const requestedPartner = requestedPartnerId
+    ? ctx.partners.find((partner) => partner.id === requestedPartnerId)
+    : undefined;
+  const partnerLinked = Boolean(requestedPartnerId);
+  const organization = requestedPartner
+    ? requestedPartner.name
+    : requestedPartnerId
+      ? input.speaker.organization
+      : input.speaker.organization;
 
   const validated = validateAdminSeminarSpeakerForSave({
     speaker: {
       ...input.speaker,
       seatIndex: input.seatIndex,
-      partnerId: partnerLinked ? block!.partner.id : input.speaker.partnerId,
-      organization: partnerLinked
-        ? block!.partner.name
-        : input.speaker.organization,
+      partnerId: requestedPartnerId || undefined,
+      organization,
     },
     previous,
     partnerLinked,
@@ -136,21 +154,62 @@ export function planPanelistSeatSave(
     throw new SeminarSessionWriteConflict(409, SEMINAR_SEAT_CONFLICT);
   }
 
-  const seats = [...persistedSeats];
-  seats[input.seatIndex] = {
-    ...validated.speaker,
-    id:
-      validated.speaker.id ||
-      previous?.id ||
-      `spk-${input.seatIndex}-${Date.now()}`,
+  if (!sameSeatOccupied && !requestedPartnerId) {
+    const occupancy = computeSeminarSeatOccupancy({
+      eventId: input.eventId,
+      seminarId: input.seminarId,
+      panelistSlots,
+      roster: ctx.existingRoster,
+      partners: ctx.partners,
+    });
+    if ((occupancy.available ?? 0) <= 0) {
+      throw new SeminarSessionWriteConflict(409, SEMINAR_SEAT_CAPACITY_FULL);
+    }
+  }
+
+  const linked = applySpeakerInstitutionChoice({
+    partners: ctx.partners,
+    eventId: input.eventId,
+    seminarId: input.seminarId,
+    seminarTitle: input.seminarTitle,
+    panelistSlots,
     seatIndex: input.seatIndex,
-    partnerId: partnerLinked ? block!.partner.id : validated.speaker.partnerId,
-    organization: partnerLinked
-      ? block!.partner.name
-      : validated.speaker.organization,
+    requestedPartnerId,
+    previousPartnerId,
+    organization: validated.speaker.organization,
+    speaker: validated.speaker,
+    now: input.now ?? new Date().toISOString(),
+  });
+  if (!linked.ok) {
+    throw new SeminarSessionWriteConflict(linked.status, linked.error);
+  }
+
+  const seats = [...persistedSeats];
+  const speakerId =
+    validated.speaker.id || previous?.id || `spk-${linked.seatIndex}-${Date.now()}`;
+  if (
+    linked.seatIndex !== input.seatIndex &&
+    seats[linked.seatIndex]?.id &&
+    seats[linked.seatIndex]?.id !== speakerId
+  ) {
+    throw new SeminarSessionWriteConflict(409, SEMINAR_SEAT_CONFLICT);
+  }
+  if (linked.seatIndex !== input.seatIndex && seats[input.seatIndex]?.id === speakerId) {
+    seats[input.seatIndex] = null;
+  }
+  seats[linked.seatIndex] = {
+    ...validated.speaker,
+    id: speakerId,
+    seatIndex: linked.seatIndex,
+    partnerId: linked.partnerId,
+    organization: linked.organization,
+    portalSpeakerId: linked.partnerId ? validated.speaker.portalSpeakerId : undefined,
   };
 
-  return rosterFromPanelistSeats(persistedOnly, seats);
+  return {
+    nextRoster: rosterFromPanelistSeats(persistedOnly, seats),
+    partnerDrafts: linked.partnerDrafts,
+  };
 }
 
 /** @internal Exported for transactional plan unit tests. */
@@ -263,10 +322,14 @@ export async function saveSeminarPanelistSeat(input: {
           seminarId: input.seminarId,
           ifMatchUpdatedAt: input.ifMatchUpdatedAt,
         },
-        async (ctx) => ({
-          value: true,
-          nextRoster: planPanelistSeatSave(ctx, input),
-        })
+        async (ctx) => {
+          const planned = planPanelistSeatSave(ctx, input);
+          return {
+            value: true,
+            nextRoster: planned.nextRoster,
+            partnerDrafts: planned.partnerDrafts,
+          };
+        }
       );
       return { ok: true, roster };
     } catch (error) {
@@ -276,93 +339,31 @@ export async function saveSeminarPanelistSeat(input: {
 
   const partners = await listPartnersForApi();
   const existingRoster = await getSeminarRosterForApi(input.eventId, input.seminarId);
-
-  const blocks = buildPartnerSeatBlocks(
-    partners,
-    input.eventId,
-    input.seminarId,
-    panelistSlots
-  );
-  const block = blockedPartnerForSeat(blocks, input.seatIndex);
-  const partnerLinked = Boolean(block);
-
-  const persistedOnly = baseRosterFields(
-    existingRoster,
-    input.eventId,
-    input.seminarId
-  );
-  const persistedSeats = panelistSeatsFromRoster(persistedOnly, panelistSlots);
-  const persistedSpeaker = persistedSeats[input.seatIndex] ?? null;
-  const previous =
-    existingRoster?.panelists.find(
-      (p) => (p.seatIndex ?? -1) === input.seatIndex
-    ) ?? null;
-
-  const validated = validateAdminSeminarSpeakerForSave({
-    speaker: {
-      ...input.speaker,
-      seatIndex: input.seatIndex,
-      partnerId: partnerLinked ? block!.partner.id : input.speaker.partnerId,
-      organization: partnerLinked
-        ? block!.partner.name
-        : input.speaker.organization,
-    },
-    previous,
-    partnerLinked,
-  });
-  if (!validated.ok) {
-    return { ok: false, status: 400, error: validated.error };
+  let planned: PanelistSeatSavePlan;
+  try {
+    planned = planPanelistSeatSave(
+      { panelistSlots, existingRoster, partners },
+      input
+    );
+  } catch (error) {
+    return writeConflict(error);
   }
 
-  const sameSeatOccupied = isPanelistSeatOccupied({
-    seatIndex: input.seatIndex,
-    blocks: [],
-    speaker: persistedSpeaker,
-  });
-  const editingSame =
-    Boolean(previous?.id) && previous?.id === validated.speaker.id;
-  if (
-    sameSeatOccupied &&
-    !editingSame &&
-    persistedSpeaker?.id !== validated.speaker.id
-  ) {
-    return { ok: false, status: 409, error: SEMINAR_SEAT_CONFLICT };
-  }
-
-  if (!sameSeatOccupied) {
-    const occupancy = computeSeminarSeatOccupancy({
-      eventId: input.eventId,
-      seminarId: input.seminarId,
-      panelistSlots,
-      roster: existingRoster,
-      partners,
-    });
-    if ((occupancy.available ?? 0) <= 0) {
-      return { ok: false, status: 409, error: SEMINAR_SEAT_CAPACITY_FULL };
+  if (planned.partnerDrafts) {
+    for (const partner of planned.partnerDrafts.values()) {
+      const saved = await updatePartnerForApi(partner.id, {
+        seminarSlotAssignments: partner.seminarSlotAssignments,
+        portalSeminarSpeakers: partner.portalSeminarSpeakers,
+      });
+      if (!saved.ok) return saved;
     }
   }
-
-  const seats = [...persistedSeats];
-  seats[input.seatIndex] = {
-    ...validated.speaker,
-    id:
-      validated.speaker.id ||
-      previous?.id ||
-      `spk-${input.seatIndex}-${Date.now()}`,
-    seatIndex: input.seatIndex,
-    partnerId: partnerLinked ? block!.partner.id : validated.speaker.partnerId,
-    organization: partnerLinked
-      ? block!.partner.name
-      : validated.speaker.organization,
-  };
-
-  const nextRoster = rosterFromPanelistSeats(persistedOnly, seats);
 
   return persistRosterWrite({
     eventId: input.eventId,
     seminarId: input.seminarId,
     ifMatchUpdatedAt: input.ifMatchUpdatedAt,
-    nextRoster,
+    nextRoster: planned.nextRoster,
   });
 }
 

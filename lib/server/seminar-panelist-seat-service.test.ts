@@ -117,9 +117,10 @@ describe("planPanelistSeatSave (in-transaction)", () => {
         id: "spk-partner-fill",
         organization: "Partner One",
       },
-    });
+    }).nextRoster;
     expect(roster.panelists[0]?.id).toBe("spk-partner-fill");
     expect(roster.panelists[0]?.partnerId).toBe("partner-1");
+    expect(partnerCtx.partners[0]?.seminarSlotAssignments?.[0]?.slots).toBe(1);
   });
 
   it("allows editing the same speaker on the same seat", () => {
@@ -132,7 +133,7 @@ describe("planPanelistSeatSave (in-transaction)", () => {
         id: "spk-existing",
         name: "Ada Updated",
       },
-    });
+    }).nextRoster;
     expect(roster.panelists[0]?.name).toBe("Ada Updated");
     expect(roster.panelists[0]?.id).toBe("spk-existing");
   });

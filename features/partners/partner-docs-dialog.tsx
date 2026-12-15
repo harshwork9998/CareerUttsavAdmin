@@ -44,6 +44,7 @@ import { cn } from "@/lib/utils";
 import { eventsService, partnersService } from "@/services/api";
 import { resolvePortalDocumentHref } from "@/lib/portal-document-view";
 import { isBrowserPreviewableImage } from "@/lib/partner-upload-policy";
+import { PartnerSubmissionEditor } from "@/features/partners/partner-submission-editor";
 import { PortalSpeakerPhoto } from "@/features/partners/portal-speaker-photo";
 import { speakerHasPersistedPhoto } from "@/lib/partner-portal-speaker";
 import type { Event, Partner, PartnerPortalDocument } from "@/types";
@@ -706,7 +707,7 @@ export function PartnerDocsDialog({
               </DialogTitle>
               {partner ? (
                 <p className="mt-1 text-sm" style={{ color: INK.secondary }}>
-                  Submitted via partner portal · {partner.name}
+                  Partner submissions · {partner.name}
                 </p>
               ) : null}
             </div>
@@ -1007,11 +1008,18 @@ export function PartnerDocsDialog({
                   );
                 })()
               ) : (
-                <SubmissionPreview
-                  partner={previewPartner}
-                  item={selectedItem}
-                  events={eventsQuery.data ?? []}
-                />
+                <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+                  <SubmissionPreview
+                    partner={previewPartner}
+                    item={selectedItem}
+                    events={eventsQuery.data ?? []}
+                  />
+                  <PartnerSubmissionEditor
+                    partner={previewPartner}
+                    item={selectedItem}
+                    events={eventsQuery.data ?? []}
+                  />
+                </div>
               )
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center gap-2 px-6 py-16 text-center">
