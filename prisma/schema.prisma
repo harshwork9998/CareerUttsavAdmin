@@ -980,10 +980,32 @@ model Coupon {
   lastError      String?
   revokedAt      DateTime?
   issuedAt       DateTime             @default(now())
+  /// In-flight Send/Resend lock. Distinct from the known deliveryStatus.
+  sendInFlight   Boolean              @default(false)
   redemptions    CouponRedemption[]
+  attempts       CouponDeliveryAttempt[]
 
   @@unique([recipientId, mealType])
   @@map("coupons")
+}
+
+/// One WhatsApp send. The coupon's deliveryStatus is the best known result, not this row.
+model CouponDeliveryAttempt {
+  id            String               @id
+  couponId      String
+  coupon        Coupon               @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  metaMessageId String?              @unique
+  dispatchKind  String?
+  status        CouponDeliveryStatus
+  sendClaimedAt DateTime?
+  acceptedAt    DateTime?
+  deliveredAt   DateTime?
+  failedAt      DateTime?
+  lastError     String?
+  createdAt     DateTime             @default(now())
+
+  @@index([couponId, createdAt])
+  @@map("coupon_delivery_attempts")
 }
 
 model CouponRedemption {

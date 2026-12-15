@@ -111,7 +111,7 @@ function mockedDispatchDeps(): CouponDispatchDeps & { rendered: string[] } {
       };
     },
     async claim(input) {
-      const allowed = input.mode === "resend" ? ["ACCEPTED", "DELIVERED", "SENT"] : ["NOT_SENT", "FAILED"];
+      const allowed = input.mode === "resend" ? ["ACCEPTED", "DELIVERED", "SENT", "FAILED"] : ["NOT_SENT", "FAILED"];
       const updated = await prisma.coupon.updateMany({
         where: {
           id: input.couponId,

@@ -1,5 +1,6 @@
 "use client";
 
+import { presentMealDelivery, type CouponDeliveryState } from "@/lib/coupons/delivery-status";
 import type { CouponIssuanceView } from "@/lib/coupons/representatives";
 import type { FoodZone, FoodZoneFilter } from "@/lib/coupons/food-zone";
 import { foodZoneLabel } from "@/lib/coupons/food-zone";
@@ -14,13 +15,18 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 
-function deliveryDot(status: string | undefined): { label: string; className: string } {
-  if (status === "SENDING") return { label: "Sending", className: "bg-amber-400" };
-  if (status === "ACCEPTED" || status === "SENT")
-    return { label: "Accepted", className: "bg-sky-500" };
-  if (status === "DELIVERED") return { label: "Delivered", className: "bg-emerald-500" };
-  if (status === "FAILED") return { label: "Failed", className: "bg-rose-500" };
-  return { label: "Not sent", className: "bg-muted-foreground/40" };
+function mealPresentation(
+  issuance: CouponIssuanceView,
+  meal: "LUNCH" | "SNACKS"
+) {
+  const known = meal === "LUNCH" ? issuance.lunchStatus : issuance.snacksStatus;
+  return presentMealDelivery({
+    knownStatus: known as CouponDeliveryState,
+    latestStatus: (meal === "LUNCH" ? issuance.lunchLatestStatus : issuance.snacksLatestStatus) ?? null,
+    latestKind: (meal === "LUNCH" ? issuance.lunchLatestKind : issuance.snacksLatestKind) ?? null,
+    latestError: (meal === "LUNCH" ? issuance.lunchLatestError : issuance.snacksLatestError) ?? null,
+    redeemed: issuance.redemptions.some((redemption) => redemption.meal === meal),
+  });
 }
 
 function RedemptionDot({ active, title }: { active: boolean; title: string }) {
@@ -89,8 +95,8 @@ export function CompactCouponStatus({
   if (!issuance) {
     return <p className="text-xs text-muted-foreground">No coupon pair yet — zone saved without WhatsApp.</p>;
   }
-  const lunch = deliveryDot(issuance.lunchStatus);
-  const snacks = deliveryDot(issuance.snacksStatus);
+  const lunch = mealPresentation(issuance, "LUNCH");
+  const snacks = mealPresentation(issuance, "SNACKS");
   const latest = issuance.redemptions[0];
 
   return (
@@ -101,13 +107,15 @@ export function CompactCouponStatus({
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="outline" className="gap-1.5 font-normal">
+        <Badge variant="outline" className="gap-1.5 font-normal" title={lunch.error ?? undefined}>
           <span className={`h-2 w-2 rounded-full ${lunch.className}`} />
           Lunch · {lunch.label}
+          {lunch.secondary ? <span className="text-muted-foreground">· {lunch.secondary}</span> : null}
         </Badge>
-        <Badge variant="outline" className="gap-1.5 font-normal">
+        <Badge variant="outline" className="gap-1.5 font-normal" title={snacks.error ?? undefined}>
           <span className={`h-2 w-2 rounded-full ${snacks.className}`} />
           Snacks · {snacks.label}
+          {snacks.secondary ? <span className="text-muted-foreground">· {snacks.secondary}</span> : null}
         </Badge>
       </div>
       <div className="flex flex-wrap items-center gap-3 text-muted-foreground">

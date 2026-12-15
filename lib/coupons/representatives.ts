@@ -30,6 +30,12 @@ export type CouponIssuanceView = {
   snacksStatus: CouponMealStatus;
   lunchDispatch: string | null;
   snacksDispatch: string | null;
+  lunchLatestStatus?: CouponMealStatus | null;
+  snacksLatestStatus?: CouponMealStatus | null;
+  lunchLatestKind?: string | null;
+  snacksLatestKind?: string | null;
+  lunchLatestError?: string | null;
+  snacksLatestError?: string | null;
   lunchRedeemedToday: boolean;
   snacksRedeemedToday: boolean;
   refreshmentMorningRedeemedToday: boolean;

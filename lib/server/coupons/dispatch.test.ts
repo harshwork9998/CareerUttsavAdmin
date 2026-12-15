@@ -90,12 +90,12 @@ function harness() {
         row.sendClaimedAt < input.staleBefore;
       const allowed =
         input.mode === "resend"
-          ? ["ACCEPTED", "DELIVERED", "SENT"]
+          ? ["ACCEPTED", "DELIVERED", "SENT", "FAILED"]
           : ["NOT_SENT", "FAILED"];
       if (!stale && (row.deliveryStatus === "SENDING" || !allowed.includes(row.deliveryStatus))) {
         return false;
       }
-      row.deliveryStatus = "SENDING";
+      if (row.deliveryStatus !== "DELIVERED") row.deliveryStatus = "SENDING";
       row.sendClaimedAt = input.now;
       row.dispatchKind = input.dispatchKind;
       return true;
@@ -104,7 +104,7 @@ function harness() {
       const row = [...rows.values()].find((item) => item.id === input.couponId);
       if (
         !row ||
-        row.deliveryStatus !== "SENDING" ||
+        (row.deliveryStatus !== "SENDING" && row.deliveryStatus !== "DELIVERED") ||
         row.sendClaimedAt?.getTime() !== input.claimedAt.getTime()
       ) {
         return null;
@@ -115,14 +115,14 @@ function harness() {
     async markAccepted(couponId, messageId, _now, claimedAt) {
       const row = [...rows.values()].find((item) => item.id === couponId);
       if (!row || row.sendClaimedAt?.getTime() !== claimedAt.getTime()) return false;
-      row.deliveryStatus = "ACCEPTED";
+      if (row.deliveryStatus !== "DELIVERED") row.deliveryStatus = "ACCEPTED";
       row.messageId = messageId;
       return true;
     },
     async markFailed(couponId, _error, _now, claimedAt) {
       const row = [...rows.values()].find((item) => item.id === couponId);
       if (!row || row.sendClaimedAt?.getTime() !== claimedAt.getTime()) return false;
-      row.deliveryStatus = "FAILED";
+      if (row.deliveryStatus !== "DELIVERED") row.deliveryStatus = "FAILED";
       return true;
     },
     async render(input) {
@@ -250,6 +250,30 @@ describe("coupon WhatsApp dispatch", () => {
     );
     expect(state.rendered).toEqual([LUNCH_TOKEN]);
     expect(state.sent.map((message) => message.couponType)).toEqual(["lunch"]);
+  });
+
+  it("resends a failed meal without replacing its token", async () => {
+    const state = harness();
+    state.rows.get("lunch")!.deliveryStatus = "FAILED";
+    state.rows.get("snacks")!.deliveryStatus = "FAILED";
+    const resent = await dispatchCouponMessages([target], "resend", "evt-001", state.deps);
+    expect(resent.results[0]?.meals.map((meal) => meal.action)).toEqual(["sent", "sent"]);
+    expect(state.rendered).toEqual([LUNCH_TOKEN, SNACKS_TOKEN]);
+    expect(state.rows.get("lunch")?.token).toBe(LUNCH_TOKEN);
+    expect(state.rows.get("snacks")?.token).toBe(SNACKS_TOKEN);
+  });
+
+  it("keeps a delivered meal delivered when a resend is rejected", async () => {
+    const state = harness();
+    state.rows.get("lunch")!.deliveryStatus = "DELIVERED";
+    state.rows.get("snacks")!.deliveryStatus = "DELIVERED";
+    state.failSnacks();
+    const resent = await dispatchCouponMessages([target], "resend", "evt-001", state.deps);
+    expect(resent.results[0]?.meals.map((meal) => meal.action)).toEqual(["sent", "failed"]);
+    expect(state.rows.get("lunch")?.deliveryStatus).toBe("DELIVERED");
+    expect(state.rows.get("snacks")?.deliveryStatus).toBe("DELIVERED");
+    expect(state.rows.get("lunch")?.token).toBe(LUNCH_TOKEN);
+    expect(state.rows.get("snacks")?.token).toBe(SNACKS_TOKEN);
   });
 
   it("resends the original token without a new entitlement", async () => {

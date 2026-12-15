@@ -11,6 +11,12 @@ import {
 import { maskWaId } from "@/lib/server/whatsapp/meta-webhook";
 import { renderFoodCouponPng } from "@/lib/server/coupons/coupon-image";
 import {
+  claimCouponSend,
+  confirmCouponClaim,
+  markCouponAccepted,
+  markCouponFailed,
+} from "@/lib/server/coupons/delivery-attempt-store";
+import {
   issueCouponPairs,
   type CouponIssueTarget,
 } from "@/lib/server/coupons/issue";
@@ -70,7 +76,7 @@ export type CouponDispatchDeps = {
 };
 
 const SEND_STATUSES = new Set(["NOT_SENT", "FAILED"]);
-const RESEND_STATUSES = new Set(["ACCEPTED", "DELIVERED", "SENT"]);
+const RESEND_STATUSES = new Set(["ACCEPTED", "DELIVERED", "SENT", "FAILED"]);
 
 function mealTypeOf(meal: "LUNCH" | "SNACKS"): FoodCouponType {
   return meal === "LUNCH" ? "lunch" : "snacks";
@@ -116,63 +122,10 @@ const prismaDeps: CouponDispatchDeps = {
       })),
     };
   },
-  async claim(input) {
-    const allowed = input.mode === "resend"
-      ? ["ACCEPTED", "DELIVERED", "SENT"]
-      : ["NOT_SENT", "FAILED"];
-    const updated = await prisma.coupon.updateMany({
-      where: {
-        id: input.couponId,
-        OR: [
-          { deliveryStatus: { in: allowed as ("NOT_SENT" | "FAILED" | "ACCEPTED" | "DELIVERED" | "SENT")[] } },
-          { deliveryStatus: "SENDING", sendClaimedAt: { lt: input.staleBefore } },
-        ],
-      },
-      data: {
-        deliveryStatus: "SENDING",
-        sendClaimedAt: input.now,
-        dispatchKind: input.dispatchKind,
-        lastError: null,
-      },
-    });
-    return updated.count === 1;
-  },
-  async confirmClaim(input) {
-    const updated = await prisma.coupon.updateMany({
-      where: {
-        id: input.couponId,
-        deliveryStatus: "SENDING",
-        sendClaimedAt: input.claimedAt,
-      },
-      data: { sendClaimedAt: input.now },
-    });
-    return updated.count === 1 ? input.now : null;
-  },
-  async markAccepted(couponId, messageId, now, claimedAt) {
-    const updated = await prisma.coupon.updateMany({
-      where: { id: couponId, deliveryStatus: "SENDING", sendClaimedAt: claimedAt },
-      data: {
-        deliveryStatus: "ACCEPTED",
-        metaMessageId: messageId,
-        acceptedAt: now,
-        deliveredAt: null,
-        failedAt: null,
-        lastError: null,
-      },
-    });
-    return updated.count === 1;
-  },
-  async markFailed(couponId, error, now, claimedAt) {
-    const updated = await prisma.coupon.updateMany({
-      where: { id: couponId, deliveryStatus: "SENDING", sendClaimedAt: claimedAt },
-      data: {
-        deliveryStatus: "FAILED",
-        failedAt: now,
-        lastError: error.slice(0, 300),
-      },
-    });
-    return updated.count === 1;
-  },
+  claim: claimCouponSend,
+  confirmClaim: confirmCouponClaim,
+  markAccepted: markCouponAccepted,
+  markFailed: markCouponFailed,
   render: renderFoodCouponPng,
   async upload(png, filename) {
     if (process.env.CAREER_UTTSAV_DISPOSABLE_DEV === "1") {

@@ -15,6 +15,8 @@ type CouponRow = {
   mealType: string;
   deliveryStatus: string;
   dispatchKind: string | null;
+  lastError: string | null;
+  attempts: { status: string; dispatchKind: string | null; lastError: string | null }[];
   redemptions: {
     redeemedOn: Date;
     redeemedAt: Date;
@@ -52,6 +54,16 @@ function issuanceFromCoupons(
     value === "SENT"
       ? value
       : "NOT_SENT";
+  const latestOf = (coupon: CouponRow | undefined) => {
+    const latest = coupon?.attempts[0];
+    return {
+      status: status(latest?.status ?? coupon?.deliveryStatus),
+      kind: latest?.dispatchKind ?? coupon?.dispatchKind ?? null,
+      error: latest?.lastError ?? coupon?.lastError ?? null,
+    };
+  };
+  const lunchLatest = latestOf(lunch);
+  const snacksLatest = latestOf(snacks);
   const redemptions: CouponRedemptionView[] = coupons.flatMap((coupon) =>
     coupon.mealType === "LUNCH" || coupon.mealType === "SNACKS"
       ? coupon.redemptions.map((redemption) => ({
@@ -85,6 +97,12 @@ function issuanceFromCoupons(
     snacksStatus: status(snacks?.deliveryStatus),
     lunchDispatch: lunch?.dispatchKind ?? null,
     snacksDispatch: snacks?.dispatchKind ?? null,
+    lunchLatestStatus: lunch ? lunchLatest.status : null,
+    snacksLatestStatus: snacks ? snacksLatest.status : null,
+    lunchLatestKind: lunchLatest.kind,
+    snacksLatestKind: snacksLatest.kind,
+    lunchLatestError: lunchLatest.error,
+    snacksLatestError: snacksLatest.error,
     lunchRedeemedToday: redemptions.some(
       (row) => row.meal === "LUNCH" && row.redemptionDate === today
     ),
@@ -118,6 +136,12 @@ const couponInclude = {
     mealType: true,
     deliveryStatus: true,
     dispatchKind: true,
+    lastError: true,
+    attempts: {
+      orderBy: { createdAt: "desc" as const },
+      take: 1,
+      select: { status: true, dispatchKind: true, lastError: true },
+    },
     redemptions: {
       select: {
         redeemedOn: true,
