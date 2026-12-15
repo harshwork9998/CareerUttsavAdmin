@@ -22,8 +22,12 @@ export async function POST(request: Request) {
   const status =
     result.outcome === "redeemed" ||
     result.outcome === "already_redeemed" ||
-    result.outcome === "refreshment_blocked_hours"
+    result.outcome === "refreshment_blocked_hours" ||
+    result.outcome === "wrong_zone" ||
+    result.outcome === "operator_unassigned"
       ? 200
-      : 404;
+      : result.outcome === "invalid" || result.outcome === "registration_qr"
+        ? 400
+        : 404;
   return NextResponse.json(result, { status });
 }

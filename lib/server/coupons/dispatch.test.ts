@@ -74,6 +74,7 @@ function harness() {
         recipientName: "Asha Rao",
         designation: "Dean",
         institution: "River College",
+        foodZone: "ZONE_1" as const,
         coupons: [...rows.values()],
       };
     },

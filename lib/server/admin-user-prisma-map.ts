@@ -18,6 +18,7 @@ export type PrismaAdminUserRecord = {
   authVersion: number;
   lastLogin: Date | null;
   relationshipSpocId?: string | null;
+  foodOperatorZone?: "ZONE_1" | "ZONE_2" | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -85,6 +86,7 @@ export function mapPrismaAdminUserToApi(record: PrismaAdminUserRecord): User {
     roleId: record.roleId,
     status: mapPrismaAdminUserStatusToApi(record.status),
     department: record.department ?? undefined,
+    foodOperatorZone: record.foodOperatorZone ?? undefined,
     lastLogin: record.lastLogin?.toISOString(),
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),

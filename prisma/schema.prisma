@@ -632,6 +632,11 @@ enum CouponRedemptionServingSlot {
   REFRESHMENT_HISTORICAL_AMBIGUOUS
 }
 
+enum FoodZone {
+  ZONE_1
+  ZONE_2
+}
+
 model AdminUser {
   id                  String                  @id
   name                String
@@ -640,6 +645,7 @@ model AdminUser {
   avatar              String?
   role                AdminRole
   roleId              String
+  foodOperatorZone    FoodZone?
   status              AdminUserStatus
   department          String?
   passwordHash        String
@@ -941,7 +947,7 @@ model CouponEmployee {
 }
 
 model CouponRecipient {
-  id               String   @id
+  id               String    @id
   eventId          String
   mobileLast10     String
   recipientName    String
@@ -950,7 +956,8 @@ model CouponRecipient {
   sourceKind       String
   sourcePartnerId  String?
   sourceEmployeeId String?
-  issuedAt         DateTime @default(now())
+  foodZone         FoodZone
+  issuedAt         DateTime  @default(now())
   coupons          Coupon[]
 
   @@unique([eventId, mobileLast10])
@@ -985,9 +992,10 @@ model CouponRedemption {
   coupon      Coupon                      @relation(fields: [couponId], references: [id], onDelete: Cascade)
   redeemedOn  DateTime                    @db.Date
   redeemedAt  DateTime
-  servingSlot CouponRedemptionServingSlot
-  operatorId  String?
-  operator    AdminUser?                  @relation(fields: [operatorId], references: [id], onDelete: SetNull)
+  servingSlot              CouponRedemptionServingSlot
+  operatorId               String?
+  operator                 AdminUser?                  @relation(fields: [operatorId], references: [id], onDelete: SetNull)
+  redeemedAtOperatorZone   FoodZone?
 
   @@unique([couponId, redeemedOn, servingSlot])
   @@index([redeemedOn])

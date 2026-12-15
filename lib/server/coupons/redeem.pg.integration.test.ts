@@ -38,14 +38,21 @@ function pgStore(client: Client): FoodRedemptionStore {
         recipientName: string;
         designation: string | null;
         institution: string;
+        recipientZone: "ZONE_1" | "ZONE_2";
       }>(
-        `SELECT c.id, c."mealType", r."recipientName", r.designation, r.institution
+        `SELECT c.id, c."mealType", r."recipientName", r.designation, r.institution,
+                r."foodZone"::text AS "recipientZone"
          FROM coupons c
          JOIN coupon_recipients r ON r.id = c."recipientId"
          WHERE c.token = $1`,
         [token]
       );
-      return row.rows[0] ?? null;
+      const found = row.rows[0];
+      if (!found) return null;
+      return {
+        ...found,
+        recipientZone: found.recipientZone,
+      };
     },
     async insertRedemption(input) {
       try {
@@ -91,8 +98,8 @@ async function seedCoupon(
   const couponId = randomUUID();
   await client.query(
     `INSERT INTO coupon_recipients (
-      id, "eventId", "mobileLast10", "recipientName", institution, "sourceKind"
-    ) VALUES ($1, 'evt-001', $2, 'Asha', 'River College', 'representative')`,
+      id, "eventId", "mobileLast10", "recipientName", institution, "sourceKind", "foodZone"
+    ) VALUES ($1, 'evt-001', $2, 'Asha', 'River College', 'representative', 'ZONE_1')`,
     [recipientId, `9${String(Date.now()).slice(-9)}${Math.floor(Math.random() * 9)}`]
   );
   await client.query(
@@ -146,8 +153,8 @@ describePg("food coupon redemption (PostgreSQL)", () => {
       const now = new Date("2026-12-19T04:00:00.000Z");
       const payload = foodCouponQrPayload(token);
       const [left, right] = await Promise.all([
-        redeemFoodCoupon({ qrPayload: payload, operatorId: "op-1", now }, pgStore(client)),
-        redeemFoodCoupon({ qrPayload: payload, operatorId: "op-2", now }, pgStore(other)),
+        redeemFoodCoupon({ qrPayload: payload, operatorId: "op-1", now }, pgStore(client), "ZONE_1"),
+        redeemFoodCoupon({ qrPayload: payload, operatorId: "op-2", now }, pgStore(other), "ZONE_1"),
       ]);
       const outcomes = [left.outcome, right.outcome].sort();
       expect(outcomes).toEqual(["already_redeemed", "redeemed"]);
@@ -172,8 +179,8 @@ describePg("food coupon redemption (PostgreSQL)", () => {
       const now = new Date("2026-12-19T06:00:00.000Z");
       const payload = foodCouponQrPayload(token);
       const [left, right] = await Promise.all([
-        redeemFoodCoupon({ qrPayload: payload, operatorId: "op-1", now }, pgStore(client)),
-        redeemFoodCoupon({ qrPayload: payload, operatorId: "op-2", now }, pgStore(other)),
+        redeemFoodCoupon({ qrPayload: payload, operatorId: "op-1", now }, pgStore(client), "ZONE_1"),
+        redeemFoodCoupon({ qrPayload: payload, operatorId: "op-2", now }, pgStore(other), "ZONE_1"),
       ]);
       const outcomes = [left.outcome, right.outcome].sort();
       expect(outcomes).toEqual(["already_redeemed", "redeemed"]);
@@ -198,7 +205,8 @@ describePg("food coupon redemption (PostgreSQL)", () => {
           operatorId: "op-1",
           now: new Date("2026-12-19T06:00:00.000Z"),
         },
-        pgStore(client)
+        pgStore(client),
+        "ZONE_1"
       );
       const afternoon = await redeemFoodCoupon(
         {
@@ -206,7 +214,8 @@ describePg("food coupon redemption (PostgreSQL)", () => {
           operatorId: "op-1",
           now: new Date("2026-12-19T10:30:00.000Z"),
         },
-        pgStore(client)
+        pgStore(client),
+        "ZONE_1"
       );
       expect(morning.outcome).toBe("redeemed");
       expect(afternoon.outcome).toBe("redeemed");

@@ -74,6 +74,8 @@ describe("university coupon cards", () => {
           snacksDispatch: null,
           lunchRedeemedToday: false,
           snacksRedeemedToday: false,
+          refreshmentMorningRedeemedToday: false,
+          refreshmentAfternoonRedeemedToday: false,
           redemptions: [],
         },
       ],

@@ -3,12 +3,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Html5Qrcode } from "html5-qrcode";
+import { CheckCircle2, CircleX } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 
 import { shouldIgnoreHeldQrPayload } from "@/lib/check-in-scanner-utils";
+import type { FoodZone } from "@/lib/coupons/food-zone";
 import {
+  foodScannerIsErrorPanel,
   foodScannerIsSuccessfulRedemption,
   foodScannerServingTitle,
   foodScannerSuccessHeadline,
+  foodScannerWrongZoneDetail,
   type FoodScannerRedeemOutcome,
   type FoodScannerServing,
 } from "@/lib/coupons/scanner-redeem-ui";
@@ -26,6 +31,8 @@ type RedeemResponse = {
   institution?: string;
   redeemedAt?: string;
   redemptionDate?: string;
+  message?: string;
+  recipientZone?: FoodZone;
 };
 
 const SCANNER_ID = "food-coupon-scanner";
@@ -38,6 +45,18 @@ export function FoodCouponScanner() {
   const heldRef = useRef<string | null>(null);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [result, setResult] = useState<RedeemResponse | { outcome: "network" } | null>(null);
+
+  const scannerContext = useQuery({
+    queryKey: ["food-scanner-context"],
+    queryFn: async () => {
+      const response = await fetch("/api/coupons/scanner-context");
+      if (!response.ok) throw new Error("context");
+      return (await response.json()) as {
+        foodOperatorZoneLabel: string | null;
+        foodOperatorZone: FoodZone | null;
+      };
+    },
+  });
 
   const stopScanner = useCallback(async () => {
     const scanner = scannerRef.current;
@@ -117,15 +136,25 @@ export function FoodCouponScanner() {
 
   const success =
     result && result.outcome !== "network" ? foodScannerIsSuccessfulRedemption(result) : false;
+  const errorPanel =
+    result && result.outcome !== "network" ? foodScannerIsErrorPanel(result) : result?.outcome === "network";
   const duplicate = result?.outcome === "already_redeemed";
-  const blocked = result?.outcome === "refreshment_blocked_hours";
   const meal = result && "meal" in result ? result.meal : undefined;
   const serving = result && "serving" in result ? result.serving : undefined;
+  const zoneLabel = scannerContext.data?.foodOperatorZoneLabel;
 
   return (
     <div className="min-h-screen bg-background">
       <div className="mx-auto flex max-w-lg items-center justify-between px-4 pt-4">
-        <h1 className="text-lg font-semibold">Food coupons</h1>
+        <div>
+          <h1 className="text-lg font-semibold">Food coupons</h1>
+          <p className="text-sm text-muted-foreground">
+            Your zone:{" "}
+            <span className="font-semibold text-foreground">
+              {zoneLabel ?? (scannerContext.isLoading ? "Loading…" : "Not assigned")}
+            </span>
+          </p>
+        </div>
         <Button
           type="button"
           variant="ghost"
@@ -143,8 +172,8 @@ export function FoodCouponScanner() {
           <ResultPanel
             result={result}
             success={success}
+            errorPanel={Boolean(errorPanel)}
             duplicate={duplicate}
-            blocked={blocked}
             meal={meal}
             serving={serving}
           />
@@ -168,70 +197,79 @@ export function FoodCouponScanner() {
 function ResultPanel({
   result,
   success,
+  errorPanel,
   duplicate,
-  blocked,
   meal,
   serving,
 }: {
   result: RedeemResponse | { outcome: "network" };
   success: boolean;
+  errorPanel: boolean;
   duplicate: boolean;
-  blocked: boolean;
   meal?: "LUNCH" | "SNACKS";
   serving?: RedeemResponse["serving"];
 }) {
   if (result.outcome === "network") {
     return (
-      <div className="rounded-2xl border border-destructive/40 bg-destructive/5 p-5 text-center">
+      <div className="rounded-2xl border-4 border-red-700 bg-red-600 p-5 text-center text-white">
+        <CircleX className="mx-auto mb-2 h-10 w-10" aria-hidden />
         <p className="text-xl font-semibold">Could not reach the server</p>
-        <p className="mt-2 text-sm text-muted-foreground">The coupon was not redeemed. Scan it again.</p>
+        <p className="mt-2 text-sm text-red-50">The coupon was not redeemed. Scan it again.</p>
       </div>
     );
   }
-  if (result.outcome === "registration_qr") {
-    return (
-      <div className="rounded-2xl border border-destructive/40 bg-destructive/5 p-5 text-center">
-        <p className="text-xl font-semibold">Entry pass</p>
-        <p className="mt-2 text-sm">This is a registration QR, not a food coupon.</p>
-      </div>
-    );
-  }
+
   if (result.outcome === "invalid" && result.recipientName === "unauthorized") {
     return (
-      <div className="rounded-2xl border border-destructive/40 bg-destructive/5 p-5 text-center">
+      <div className="rounded-2xl border-4 border-red-700 bg-red-600 p-5 text-center text-white">
+        <CircleX className="mx-auto mb-2 h-10 w-10" aria-hidden />
         <p className="text-xl font-semibold">Not allowed</p>
         <p className="mt-2 text-sm">This account cannot redeem food coupons.</p>
       </div>
     );
   }
-  if (result.outcome === "invalid" || result.outcome === "unknown") {
+
+  if (errorPanel) {
+    const wrongZone = result.outcome === "wrong_zone";
+    const headline = foodScannerSuccessHeadline(result, false);
     return (
-      <div className="rounded-2xl border border-destructive/40 bg-destructive/5 p-5 text-center">
-        <p className="text-xl font-semibold">
-          {result.outcome === "unknown" ? "Coupon not issued" : "Invalid coupon"}
-        </p>
-        <p className="mt-2 text-sm text-muted-foreground">This code cannot be redeemed here.</p>
+      <div className="rounded-2xl border-4 border-red-700 bg-red-600 p-5 text-center text-white">
+        <CircleX className="mx-auto mb-2 h-10 w-10" aria-hidden />
+        <p className="text-2xl font-bold">{headline}</p>
+        {wrongZone ? (
+          <p className="mt-3 text-xl font-black">
+            {foodScannerWrongZoneDetail(result.recipientZone) ?? result.message}
+          </p>
+        ) : null}
+        {result.outcome === "operator_unassigned" ? (
+          <p className="mt-2 text-sm">{result.message}</p>
+        ) : null}
+        {result.outcome === "refreshment_blocked_hours" ? (
+          <p className="mt-2 text-sm">Refreshment is not served between 1:00 PM and 3:00 PM IST.</p>
+        ) : null}
+        {(result.outcome === "invalid" || result.outcome === "unknown") && (
+          <p className="mt-2 text-sm">
+            {result.outcome === "unknown" ? "This number has no active coupon." : "Invalid QR code."}
+          </p>
+        )}
+        {result.outcome === "registration_qr" ? (
+          <p className="mt-2 text-sm">This is a registration QR, not a food coupon.</p>
+        ) : null}
+        {duplicate && result.recipientName ? (
+          <>
+            <p className="mt-3 text-xl font-semibold">{result.recipientName}</p>
+            {result.redemptionDate ? (
+              <p className="text-sm">{formatAttendanceDateLabel(result.redemptionDate)}</p>
+            ) : null}
+          </>
+        ) : null}
       </div>
     );
   }
-  if (blocked) {
-    return (
-      <div className="rounded-2xl border border-amber-500 bg-amber-50 p-5 text-center text-amber-950">
-        <p className="text-2xl font-bold">{foodScannerSuccessHeadline(result, false)}</p>
-        <p className="mt-2 text-sm">Refreshment is not served between 1:00 PM and 3:00 PM IST.</p>
-      </div>
-    );
-  }
-  const tone =
-    meal === "SNACKS"
-      ? "border-teal-600 bg-teal-50 text-teal-950"
-      : "border-amber-500 bg-amber-50 text-amber-950";
+
   return (
-    <div
-      className={`rounded-2xl border-4 p-5 text-center ${
-        success ? tone : duplicate ? "border-destructive bg-destructive/5" : tone
-      }`}
-    >
+    <div className="rounded-2xl border-4 border-emerald-700 bg-emerald-600 p-5 text-center text-white">
+      <CheckCircle2 className="mx-auto mb-2 h-10 w-10" aria-hidden />
       <p className="text-2xl font-bold">{foodScannerSuccessHeadline(result, success)}</p>
       <p className="mt-2 text-2xl font-black tracking-wide">{foodScannerServingTitle(serving, meal)}</p>
       <p className="mt-3 text-xl font-semibold">{result.recipientName}</p>
@@ -241,10 +279,7 @@ function ResultPanel({
         <p className="mt-3 text-sm">{formatAttendanceDateLabel(result.redemptionDate)}</p>
       ) : null}
       {result.redeemedAt ? (
-        <p className="text-sm">
-          {duplicate ? "Redeemed at " : ""}
-          {formatDateTimeKolkata(result.redeemedAt)} IST
-        </p>
+        <p className="text-sm">{formatDateTimeKolkata(result.redeemedAt)} IST</p>
       ) : null}
     </div>
   );

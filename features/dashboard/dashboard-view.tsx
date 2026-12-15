@@ -21,6 +21,7 @@ import { ErrorState, PageHeader } from "@/components/shared";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StudentRegistrationSection } from "@/features/dashboard/student-registration-section";
 import { PartnerSalesSection } from "@/features/dashboard/partner-sales-section";
+import { FoodCouponStatsSection } from "@/features/dashboard/food-coupon-stats-section";
 import { resolveDashboardView } from "@/features/dashboard/resolve-dashboard-view";
 import {
   displayClass,
@@ -421,6 +422,10 @@ export function DashboardView() {
           />
         </motion.div>
       </AnimatePresence>
+
+      <div className="mt-14 sm:mt-16">
+        <FoodCouponStatsSection />
+      </div>
     </div>
   );
 }

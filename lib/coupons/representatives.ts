@@ -1,4 +1,6 @@
 import { CURRENT_EVENT_ID } from "@/lib/current-events";
+import type { FoodZone } from "@/lib/coupons/food-zone";
+import { foodZoneLabel } from "@/lib/coupons/food-zone";
 import { normalizeIndianMobileInput } from "@/lib/indian-mobile";
 import type { PartnerRepresentative } from "@/types";
 
@@ -16,6 +18,8 @@ export type CouponRedemptionView = {
   redemptionDate: string;
   redeemedAt: string;
   operatorName: string;
+  redemptionZone: FoodZone | null;
+  redemptionZoneLabel: string | null;
 };
 
 export type CouponIssuanceView = {
@@ -28,6 +32,8 @@ export type CouponIssuanceView = {
   snacksDispatch: string | null;
   lunchRedeemedToday: boolean;
   snacksRedeemedToday: boolean;
+  refreshmentMorningRedeemedToday: boolean;
+  refreshmentAfternoonRedeemedToday: boolean;
   redemptions: CouponRedemptionView[];
 };
 
@@ -44,6 +50,8 @@ export type RepresentativeCouponRow = {
   sharedRecordCount: number;
   issuance: CouponIssuanceView | null;
   snapshotDiffers: boolean;
+  recipientId: string | null;
+  foodZone: FoodZone | null;
 };
 
 export type UniversityCouponCard = {
@@ -94,11 +102,17 @@ function submissionsForEvent(value: unknown, eventId: string): PartnerRepresenta
   return rows;
 }
 
+export type RecipientDirectoryMeta = {
+  recipientId: string;
+  foodZone: FoodZone;
+};
+
 export function universityCardsFromPartners(
   partners: readonly PartnerRepresentativeSource[],
   issuanceByMobile: ReadonlyMap<string, CouponIssuanceView>,
   eventId = CURRENT_EVENT_ID,
-  extraSharers: readonly { mobileLast10: string }[] = []
+  extraSharers: readonly { mobileLast10: string }[] = [],
+  recipientMetaByMobile: ReadonlyMap<string, RecipientDirectoryMeta> = new Map()
 ): { cards: UniversityCouponCard[]; otherEventRepresentativeCount: number } {
   const cards: UniversityCouponCard[] = [];
   let otherEventRepresentativeCount = 0;
@@ -133,6 +147,8 @@ export function universityCardsFromPartners(
         sharedRecordCount: 0,
         issuance: mobileLast10 ? (issuanceByMobile.get(mobileLast10) ?? null) : null,
         snapshotDiffers: false,
+        recipientId: mobileLast10 ? (recipientMetaByMobile.get(mobileLast10)?.recipientId ?? null) : null,
+        foodZone: mobileLast10 ? (recipientMetaByMobile.get(mobileLast10)?.foodZone ?? null) : null,
       };
     });
     cards.push({

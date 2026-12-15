@@ -1,9 +1,9 @@
-import type { WhatsAppTemplateComponent } from "@/lib/server/whatsapp/meta-client";
+import type { FoodZone } from "@/lib/coupons/food-zone";
 import {
-  FOOD_COUPON_TEMPLATE_LANGUAGE,
-  LUNCH_COUPON_WHATSAPP_TEMPLATE,
-  REFRESHMENT_COUPON_WHATSAPP_TEMPLATE,
-} from "@/lib/coupons/food-coupon";
+  assertWhatsAppZoneTemplateConfigured,
+  whatsAppTemplateNameForCoupon,
+} from "@/lib/coupons/whatsapp-zone-templates";
+import type { WhatsAppTemplateComponent } from "@/lib/server/whatsapp/meta-client";
 
 export type FoodCouponType = "lunch" | "snacks";
 
@@ -16,41 +16,66 @@ function imageHeaderComponents(mediaId: string): WhatsAppTemplateComponent[] {
   ];
 }
 
-export function lunchCouponTemplateMessage(input: { to: string; mediaId: string }) {
-  return {
-    to: input.to,
-    templateName: LUNCH_COUPON_WHATSAPP_TEMPLATE.name,
-    languageCode: FOOD_COUPON_TEMPLATE_LANGUAGE,
-    components: imageHeaderComponents(input.mediaId),
-  };
-}
-
-export function refreshmentCouponTemplateMessage(input: { to: string; mediaId: string }) {
-  return {
-    to: input.to,
-    templateName: REFRESHMENT_COUPON_WHATSAPP_TEMPLATE.name,
-    languageCode: FOOD_COUPON_TEMPLATE_LANGUAGE,
-    components: imageHeaderComponents(input.mediaId),
-  };
-}
-
-/** @deprecated Use lunchCouponTemplateMessage / refreshmentCouponTemplateMessage */
-export function foodCouponTemplateComponents(input: {
-  recipientName: string;
-  couponType: FoodCouponType;
-  mediaId: string;
-}): WhatsAppTemplateComponent[] {
-  return imageHeaderComponents(input.mediaId);
-}
-
-/** @deprecated Use lunchCouponTemplateMessage / refreshmentCouponTemplateMessage */
-export function foodCouponTemplateMessage(input: {
+export function zoneCouponTemplateMessage(input: {
   to: string;
-  recipientName: string;
-  couponType: FoodCouponType;
+  meal: "LUNCH" | "SNACKS";
+  zone: FoodZone;
   mediaId: string;
 }) {
-  return input.couponType === "lunch"
-    ? lunchCouponTemplateMessage({ to: input.to, mediaId: input.mediaId })
-    : refreshmentCouponTemplateMessage({ to: input.to, mediaId: input.mediaId });
+  const { templateName, languageCode } = assertWhatsAppZoneTemplateConfigured({
+    meal: input.meal,
+    zone: input.zone,
+  });
+  return {
+    to: input.to,
+    templateName,
+    languageCode,
+    components: imageHeaderComponents(input.mediaId),
+  };
+}
+
+export function lunchCouponTemplateMessage(input: { to: string; mediaId: string; zone?: FoodZone }) {
+  if (!input.zone) {
+    throw new Error("Food zone is required for lunch coupon WhatsApp template routing");
+  }
+  return zoneCouponTemplateMessage({
+    to: input.to,
+    meal: "LUNCH",
+    zone: input.zone,
+    mediaId: input.mediaId,
+  });
+}
+
+export function refreshmentCouponTemplateMessage(input: { to: string; mediaId: string; zone?: FoodZone }) {
+  if (!input.zone) {
+    throw new Error("Food zone is required for refreshment coupon WhatsApp template routing");
+  }
+  return zoneCouponTemplateMessage({
+    to: input.to,
+    meal: "SNACKS",
+    zone: input.zone,
+    mediaId: input.mediaId,
+  });
+}
+
+export function couponTemplateMessageForDispatch(input: {
+  to: string;
+  couponType: FoodCouponType;
+  zone: FoodZone;
+  mediaId: string;
+}) {
+  const meal = input.couponType === "lunch" ? "LUNCH" : "SNACKS";
+  const expected = whatsAppTemplateNameForCoupon({ meal, zone: input.zone });
+  const message = zoneCouponTemplateMessage({
+    to: input.to,
+    meal,
+    zone: input.zone,
+    mediaId: input.mediaId,
+  });
+  if (message.templateName !== expected) {
+    throw new Error(
+      `WhatsApp template routing mismatch for ${meal} ${input.zone} (got ${message.templateName})`
+    );
+  }
+  return message;
 }

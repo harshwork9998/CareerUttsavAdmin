@@ -10,6 +10,7 @@ import {
 import { maskWaId } from "@/lib/server/whatsapp/meta-webhook";
 import type { FoodCouponKeyword } from "@/lib/coupons/keyword";
 import { isEmployeeKeywordCouponAvailable } from "@/lib/server/coupons/employee-coupon-eligibility";
+import type { FoodZone } from "@/lib/coupons/food-zone";
 
 const NO_COUPON = "No Career Uttsav food coupon is issued for this number.";
 
@@ -19,6 +20,7 @@ type StoredCoupon = {
   recipientName: string;
   designation: string | null;
   institution: string;
+  foodZone: FoodZone;
 };
 
 export type FoodCouponRetrieveDeps = {
@@ -33,7 +35,9 @@ const prismaRetrieveDeps: FoodCouponRetrieveDeps = {
   async findCoupon(mobileLast10, meal) {
     const recipient = await prisma.couponRecipient.findUnique({
       where: { eventId_mobileLast10: { eventId: CURRENT_EVENT_ID, mobileLast10 } },
-      include: { coupons: { select: { mealType: true, token: true, revokedAt: true } } },
+      include: {
+        coupons: { select: { mealType: true, token: true, revokedAt: true } },
+      },
     });
     const coupon = recipient?.coupons.find(
       (row) => row.mealType === (meal === "lunch" ? "LUNCH" : "SNACKS")
@@ -48,6 +52,7 @@ const prismaRetrieveDeps: FoodCouponRetrieveDeps = {
       recipientName: recipient.recipientName,
       designation: recipient.designation,
       institution: recipient.institution,
+      foodZone: recipient.foodZone as FoodZone,
     };
   },
   render: renderFoodCouponPng,
@@ -82,6 +87,7 @@ export async function replyToFoodCouponKeyword(
   }
   const png = await deps.render({
     meal: coupon.mealType,
+    foodZone: coupon.foodZone,
     recipientName: coupon.recipientName,
     designation: coupon.designation,
     institution: coupon.institution,

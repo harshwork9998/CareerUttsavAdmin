@@ -252,8 +252,8 @@ describe("coupon issuance identity", () => {
     expect(FOOD_COUPON_WHATSAPP_TEMPLATE.language).toBe("en");
     expect(FOOD_COUPON_WHATSAPP_TEMPLATE.couponTypeValues).toEqual(["lunch", "snacks"]);
     expect(FOOD_COUPON_WHATSAPP_TEMPLATE.name).toBe("career_uttsav_food_coupons");
-    expect(LUNCH_COUPON_WHATSAPP_TEMPLATE.name).toBe("career_uttsav_lunch_coupon");
-    expect(REFRESHMENT_COUPON_WHATSAPP_TEMPLATE.name).toBe("career_uttsav_refreshment_coupon");
+    expect(LUNCH_COUPON_WHATSAPP_TEMPLATE.name).toBe("cu_zone1_lunch");
+    expect(REFRESHMENT_COUPON_WHATSAPP_TEMPLATE.name).toBe("cu_zone1_refreshments");
     expect(COUPON_IDENTITY_LIMITATIONS.some((line) => line.includes("does not move"))).toBe(true);
   });
 });

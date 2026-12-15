@@ -44,8 +44,8 @@ describePg("Batch 2 Phase 7 acceptance (PostgreSQL)", () => {
     const now = new Date();
     await client.query(
       `INSERT INTO admin_users (
-        id, name, email, role, "roleId", status, "passwordHash", "createdAt", "updatedAt"
-      ) VALUES ($1, 'Phase7 Food Op', $2, 'food_operator', 'role-food-operator', 'Active', 'test', $3, $3)`,
+        id, name, email, role, "roleId", status, "passwordHash", "createdAt", "updatedAt", "foodOperatorZone"
+      ) VALUES ($1, 'Phase7 Food Op', $2, 'food_operator', 'role-food-operator', 'Active', 'test', $3, $3, 'ZONE_2')`,
       [operatorId, `phase7-food-${stamp}@acceptance.local`, now],
     );
   });

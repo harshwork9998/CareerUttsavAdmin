@@ -19,14 +19,15 @@ export const FOOD_COUPON_WHATSAPP_TEMPLATE = {
   messagesPerRecipient: 2,
 } as const;
 
+/** Zone 1 reference names; live dispatch routes by recipient zone — see whatsapp-zone-templates. */
 export const LUNCH_COUPON_WHATSAPP_TEMPLATE = {
-  name: "career_uttsav_lunch_coupon",
+  name: "cu_zone1_lunch",
   language: FOOD_COUPON_TEMPLATE_LANGUAGE,
   header: "image",
 } as const;
 
 export const REFRESHMENT_COUPON_WHATSAPP_TEMPLATE = {
-  name: "career_uttsav_refreshment_coupon",
+  name: "cu_zone1_refreshments",
   language: FOOD_COUPON_TEMPLATE_LANGUAGE,
   header: "image",
 } as const;

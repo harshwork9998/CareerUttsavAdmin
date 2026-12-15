@@ -36,13 +36,23 @@ function pgStore(client: Client): FoodRedemptionStore {
         designation: string | null;
         institution: string;
       }>(
-        `SELECT c.id, c."mealType", r."recipientName", r.designation, r.institution
+        `SELECT c.id, c."mealType", r."recipientName", r.designation, r.institution,
+                r."foodZone"::text AS "recipientZone"
          FROM coupons c
          JOIN coupon_recipients r ON r.id = c."recipientId"
          WHERE c.token = $1`,
         [token]
       );
-      return row.rows[0] ?? null;
+      const found = row.rows[0] as (typeof row.rows)[0] & { recipientZone?: "ZONE_1" | "ZONE_2" };
+      if (!found?.recipientZone) return null;
+      return {
+        id: found.id,
+        mealType: found.mealType,
+        recipientName: found.recipientName,
+        designation: found.designation,
+        institution: found.institution,
+        recipientZone: found.recipientZone,
+      };
     },
     async insertRedemption(input) {
       await client.query(
@@ -109,8 +119,8 @@ describePg("coupon serving slot migration (PostgreSQL)", () => {
     try {
       await client.query(
         `INSERT INTO coupon_recipients (
-          id, "eventId", "mobileLast10", "recipientName", institution, "sourceKind"
-        ) VALUES ($1, 'evt-001', $2, 'Legacy', 'River College', 'representative')`,
+          id, "eventId", "mobileLast10", "recipientName", institution, "sourceKind", "foodZone"
+        ) VALUES ($1, 'evt-001', $2, 'Legacy', 'River College', 'representative', 'ZONE_1')`,
         [recipientId, `8${String(Date.now()).slice(-9)}`]
       );
       await client.query(
@@ -133,7 +143,8 @@ describePg("coupon serving slot migration (PostgreSQL)", () => {
           operatorId: "op-1",
           now: new Date("2026-12-20T06:00:00.000Z"),
         },
-        pgStore(client)
+        pgStore(client),
+        "ZONE_1"
       );
       expect(morning.outcome).toBe("already_redeemed");
     } finally {

@@ -14,7 +14,9 @@ import { toast } from "sonner";
 
 import { spocsService, usersService } from "@/services/api";
 
-import { isSuperuser } from "@/lib/access-control";
+import { canRedeemFoodCoupons, isSuperuser } from "@/lib/access-control";
+import type { FoodZone } from "@/lib/coupons/food-zone";
+import { foodZoneLabel } from "@/lib/coupons/food-zone";
 
 import { ROLE_ID_BY_NAME, ROLE_LABELS, ROLES } from "@/constants";
 
@@ -374,6 +376,15 @@ export function UsersList() {
 
   };
 
+  const handleFoodOperatorZoneChange = async (user: User, zone: FoodZone | null) => {
+    if (user.status !== "Active" || !canRedeemFoodCoupons(user.role)) return;
+    await updateMutation.mutateAsync({
+      id: user.id,
+      data: { foodOperatorZone: zone },
+    });
+    toast.success(zone ? `Food zone set to ${foodZoneLabel(zone)}` : "Food zone cleared");
+  };
+
   const handleRelationshipOwnerChange = async (
     user: User,
     relationshipSpocId: string | null
@@ -538,6 +549,34 @@ export function UsersList() {
 
       },
 
+    },
+
+    {
+      id: "foodOperatorZone",
+      header: "Food zone (scanner)",
+      cell: ({ row }) => {
+        const user = row.original;
+        if (user.status !== "Active" || !canRedeemFoodCoupons(user.role)) {
+          return <span className="text-sm text-muted-foreground">—</span>;
+        }
+        return (
+          <Select
+            value={user.foodOperatorZone ?? "__none__"}
+            onValueChange={(v) =>
+              void handleFoodOperatorZoneChange(user, v === "__none__" ? null : (v as FoodZone))
+            }
+          >
+            <SelectTrigger className="h-8 w-[128px]">
+              <SelectValue placeholder="Unassigned" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">Unassigned</SelectItem>
+              <SelectItem value="ZONE_1">Zone 1</SelectItem>
+              <SelectItem value="ZONE_2">Zone 2</SelectItem>
+            </SelectContent>
+          </Select>
+        );
+      },
     },
 
     {

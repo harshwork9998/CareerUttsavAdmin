@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 
 import { Prisma } from "@/lib/generated/prisma/client";
+import { defaultFoodZoneForSourceKind } from "@/lib/coupons/food-zone";
 import { normalizeIndianMobileInput } from "@/lib/indian-mobile";
 import {
   rebindEmployeeRecipientForIssuance,
@@ -67,6 +68,7 @@ export interface CouponIssueStore {
     sourceKind: string;
     sourcePartnerId: string | null;
     sourceEmployeeId: string | null;
+    foodZone: string;
     lunchId: string;
     lunchToken: string;
     snacksId: string;
@@ -76,6 +78,28 @@ export interface CouponIssueStore {
 
 function newToken(): string {
   return randomBytes(32).toString("base64url");
+}
+
+async function supplementMissingMealCoupons(
+  recipientId: string,
+  coupons: StoredCoupon[]
+): Promise<void> {
+  const active = coupons.filter((row) => !row.revokedAt);
+  const hasLunch = active.some((row) => row.mealType === "LUNCH");
+  const hasSnacks = active.some((row) => row.mealType === "SNACKS");
+  const creates: Array<{ id: string; mealType: "LUNCH" | "SNACKS"; token: string }> = [];
+  if (!hasLunch) creates.push({ id: randomUUID(), mealType: "LUNCH", token: newToken() });
+  if (!hasSnacks) creates.push({ id: randomUUID(), mealType: "SNACKS", token: newToken() });
+  if (creates.length === 0) return;
+  await prisma.coupon.createMany({
+    data: creates.map((row) => ({
+      id: row.id,
+      recipientId,
+      mealType: row.mealType,
+      token: row.token,
+      deliveryStatus: "NOT_SENT",
+    })),
+  });
 }
 
 function pairFrom(recipient: StoredRecipient, created: boolean): IssuedCouponPair {
@@ -135,6 +159,7 @@ const prismaCouponStore: CouponIssueStore = {
           sourceKind: input.sourceKind,
           sourcePartnerId: input.sourcePartnerId,
           sourceEmployeeId: input.sourceEmployeeId,
+          foodZone: input.foodZone as "ZONE_1" | "ZONE_2",
           coupons: {
             create: [
               {
@@ -204,8 +229,14 @@ export async function issueCouponPairs(
 
   const issued: IssuedCouponPair[] = [];
   for (const [mobileLast10, target] of grouped) {
-    const existing = await store.findByMobile(eventId, mobileLast10);
+    let existing = await store.findByMobile(eventId, mobileLast10);
     if (existing) {
+      if (existing.coupons.filter((row) => !row.revokedAt).length < 2) {
+        await supplementMissingMealCoupons(existing.id, existing.coupons);
+        const reloaded = await store.findByMobile(eventId, mobileLast10);
+        if (!reloaded) throw new Error("Recipient could not be reloaded after supplementing coupons");
+        existing = reloaded;
+      }
       if (
         target.sourceKind === "employee" &&
         target.sourceEmployeeId &&
@@ -226,6 +257,11 @@ export async function issueCouponPairs(
       issued.push(pairFrom(existing, false));
       continue;
     }
+    const defaultZone = defaultFoodZoneForSourceKind(target.sourceKind);
+    if (!defaultZone) {
+      failed.push({ phone: target.phone, reason: "Unsupported recipient type for food zone default" });
+      continue;
+    }
     const created = await store.insertRecipient({
       id: randomUUID(),
       eventId,
@@ -236,6 +272,7 @@ export async function issueCouponPairs(
       sourceKind: target.sourceKind,
       sourcePartnerId: target.sourcePartnerId ?? null,
       sourceEmployeeId: target.sourceEmployeeId ?? null,
+      foodZone: defaultZone,
       lunchId: randomUUID(),
       lunchToken: newToken(),
       snacksId: randomUUID(),

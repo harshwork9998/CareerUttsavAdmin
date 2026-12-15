@@ -68,4 +68,13 @@ describe("food scanner redeem UI copy", () => {
     expect(foodScannerIsSuccessfulRedemption(invalid)).toBe(false);
     expect(foodScannerSuccessHeadline(invalid, false)).toBe("Already redeemed today");
   });
+
+  it("surfaces wrong-zone and unassigned operator headlines", () => {
+    expect(
+      foodScannerSuccessHeadline({ outcome: "wrong_zone", recipientZone: "ZONE_2" }, false)
+    ).toBe("Wrong zone");
+    expect(
+      foodScannerSuccessHeadline({ outcome: "operator_unassigned", message: "Contact admin" }, false)
+    ).toContain("not assigned");
+  });
 });

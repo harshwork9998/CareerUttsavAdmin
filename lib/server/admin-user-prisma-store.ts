@@ -31,6 +31,7 @@ export const PATCH_EDITABLE_ADMIN_USER_FIELDS = [
   "status",
   "department",
   "relationshipSpocId",
+  "foodOperatorZone",
 ] as const;
 
 export type CreateAdminUserInput = Omit<User, "id" | "createdAt" | "updatedAt">;
@@ -231,6 +232,9 @@ export async function updatePrismaAdminUser(
     if (mapPrismaAdminRoleToApi(existing.role) !== scalarPatch.role) {
       data.authVersion = { increment: 1 };
     }
+  }
+  if (patch.foodOperatorZone !== undefined) {
+    data.foodOperatorZone = patch.foodOperatorZone ?? null;
   }
   if (patch.relationshipSpocId !== undefined) {
     const nextSpocId = patch.relationshipSpocId?.trim() || null;

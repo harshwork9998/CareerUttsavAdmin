@@ -110,8 +110,8 @@ describePg("coupon management (PostgreSQL)", () => {
     try {
       await client.query(
         `INSERT INTO coupon_recipients (
-          id, "eventId", "mobileLast10", "recipientName", institution, "sourceKind"
-        ) VALUES ($1, 'evt-001', $2, 'Asha', 'River College', 'representative')`,
+          id, "eventId", "mobileLast10", "recipientName", institution, "sourceKind", "foodZone"
+        ) VALUES ($1, 'evt-001', $2, 'Asha', 'River College', 'representative', 'ZONE_1')`,
         [recipientId, mobile]
       );
       await client.query(
@@ -123,8 +123,8 @@ describePg("coupon management (PostgreSQL)", () => {
       await expect(
         client.query(
           `INSERT INTO coupon_recipients (
-            id, "eventId", "mobileLast10", "recipientName", institution, "sourceKind"
-          ) VALUES ($1, 'evt-001', $2, 'Other', 'Hill University', 'employee')`,
+            id, "eventId", "mobileLast10", "recipientName", institution, "sourceKind", "foodZone"
+          ) VALUES ($1, 'evt-001', $2, 'Other', 'Hill University', 'employee', 'ZONE_2')`,
           [`other-${mobile}`, mobile]
         )
       ).rejects.toMatchObject({ code: "23505" });
@@ -175,14 +175,14 @@ describePg("coupon management (PostgreSQL)", () => {
       await client.query("BEGIN");
       await client.query(
         `INSERT INTO coupon_recipients (
-          id, "eventId", "mobileLast10", "recipientName", institution, "sourceKind"
-        ) VALUES ($1, 'evt-001', $2, 'Asha', 'River College', 'representative')`,
+          id, "eventId", "mobileLast10", "recipientName", institution, "sourceKind", "foodZone"
+        ) VALUES ($1, 'evt-001', $2, 'Asha', 'River College', 'representative', 'ZONE_1')`,
         [`winner-${mobile}`, mobile]
       );
       const competing = other.query(
         `INSERT INTO coupon_recipients (
-          id, "eventId", "mobileLast10", "recipientName", institution, "sourceKind"
-        ) VALUES ($1, 'evt-001', $2, 'Bala', 'Hill University', 'employee')`,
+          id, "eventId", "mobileLast10", "recipientName", institution, "sourceKind", "foodZone"
+        ) VALUES ($1, 'evt-001', $2, 'Bala', 'Hill University', 'employee', 'ZONE_2')`,
         [`loser-${mobile}`, mobile]
       );
       await client.query("COMMIT");
@@ -217,8 +217,8 @@ describePg("coupon management (PostgreSQL)", () => {
     );
     await client.query(
       `INSERT INTO coupon_recipients (
-        id, "eventId", "mobileLast10", "recipientName", institution, "sourceKind", "sourceEmployeeId"
-      ) VALUES ($1, 'evt-001', $2, 'Asha', 'River College', 'employee', $3)`,
+        id, "eventId", "mobileLast10", "recipientName", institution, "sourceKind", "sourceEmployeeId", "foodZone"
+      ) VALUES ($1, 'evt-001', $2, 'Asha', 'River College', 'employee', $3, 'ZONE_2')`,
       [recipientId, original, employeeId]
     );
     await client.query(

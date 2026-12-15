@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
@@ -28,9 +28,20 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import type { CouponIssuanceView, UniversityCouponCard } from "@/lib/coupons/representatives";
-import { formatAttendanceDateLabel } from "@/lib/registration-attendance";
-import { formatDateTimeKolkata } from "@/lib/utils";
+import type { FoodZone, FoodZoneFilter } from "@/lib/coupons/food-zone";
+import type { RepresentativeCouponRow, UniversityCouponCard } from "@/lib/coupons/representatives";
+import {
+  bulkSetFoodZoneByRecipientIds,
+  defaultZoneForRow,
+  saveRecipientFoodZone,
+} from "@/features/coupons/coupon-recipient-zone";
+import {
+  CompactCouponStatus,
+  FoodZoneFilterSelect,
+  RecipientFoodZoneSelect,
+  foodZoneDisplay,
+  matchesFoodZoneFilter,
+} from "@/features/coupons/coupon-zone-ui";
 
 type EmployeeRow = {
   id: string;
@@ -39,7 +50,9 @@ type EmployeeRow = {
   institution: string;
   mobileNumber: string;
   mobileLast10: string;
-  issuance: CouponIssuanceView | null;
+  recipientId: string | null;
+  foodZone: FoodZone | null;
+  issuance: import("@/lib/coupons/representatives").CouponIssuanceView | null;
   sharedMobile: boolean;
 };
 
@@ -57,77 +70,24 @@ const EMPTY_FORM: EmployeeForm = {
   mobileNumber: "",
 };
 
-function mealLabel(status: string | undefined, dispatch: string | null | undefined): string {
-  const name =
-    status === "SENDING"
-      ? "Sending"
-      : status === "ACCEPTED" || status === "SENT"
-        ? "Accepted by WhatsApp"
-        : status === "DELIVERED"
-          ? "Delivered"
-          : status === "FAILED"
-            ? "Failed"
-            : "Not sent";
-  if (dispatch === "resend" && (status === "ACCEPTED" || status === "DELIVERED" || status === "SENT")) {
-    return `${name} (resent)`;
-  }
-  if (dispatch === "retry" && status === "ACCEPTED") return `${name} (retried)`;
-  return name;
-}
-
-function IssuanceNote({
-  issuance,
-  name,
-  institution,
-}: {
-  issuance: CouponIssuanceView | null;
-  name: string;
-  institution: string;
-}) {
-  if (!issuance) {
-    return <p className="text-sm text-muted-foreground">No coupon pair yet.</p>;
-  }
-  const differs =
-    issuance.recipientName.trim().toLowerCase() !== name.trim().toLowerCase() ||
-    issuance.institution.trim().toLowerCase() !== institution.trim().toLowerCase();
-  return (
-    <div className="text-sm text-muted-foreground">
-      <p>Lunch: {mealLabel(issuance.lunchStatus, issuance.lunchDispatch)}</p>
-      <p>Snacks: {mealLabel(issuance.snacksStatus, issuance.snacksDispatch)}</p>
-      <p>Lunch today: {issuance.lunchRedeemedToday ? "Redeemed" : "Not redeemed"}</p>
-      <p>Snacks today: {issuance.snacksRedeemedToday ? "Redeemed" : "Not redeemed"}</p>
-      {issuance.redemptions.length > 0 ? (
-        <ul className="mt-2 space-y-1">
-          {issuance.redemptions.map((redemption) => (
-            <li key={`${redemption.meal}-${redemption.redeemedAt}`}>
-              {redemption.servingLabel} · {formatAttendanceDateLabel(redemption.redemptionDate)} ·{" "}
-              {formatDateTimeKolkata(redemption.redeemedAt)} IST · {redemption.operatorName}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {differs ? (
-        <p>
-          Existing coupon identity: {issuance.recipientName}
-          {issuance.designation ? `, ${issuance.designation}` : ""}, {issuance.institution}. This
-          record does not receive a second pair.
-        </p>
-      ) : null}
-    </div>
-  );
-}
-
 function UniversityCard({
   card,
   onChanged,
+  zoneFilter,
 }: {
   card: UniversityCouponCard;
   onChanged: () => void;
+  zoneFilter: FoodZoneFilter;
 }) {
-  const selectable = card.representatives.filter((row) => row.mobileLast10);
+  const visibleReps = card.representatives.filter((row) =>
+    matchesFoodZoneFilter(row.foodZone ?? defaultZoneForRow("representative"), zoneFilter)
+  );
+  const selectable = visibleReps.filter((row) => row.mobileLast10);
   const [selected, setSelected] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
   const [notice, setNotice] = useState("");
+  const [bulkZone, setBulkZone] = useState<FoodZone>("ZONE_1");
+  const [zoneSaving, setZoneSaving] = useState(false);
   const allSelected = selectable.length > 0 && selected.length === selectable.length;
 
   async function deliver(mode: "send" | "resend") {
@@ -174,6 +134,62 @@ function UniversityCard({
     );
   }
 
+  async function applyBulkZone() {
+    const chosen = card.representatives.filter((row) => selected.includes(row.selectionKey));
+    if (chosen.length === 0) return;
+    setZoneSaving(true);
+    try {
+      const ids = chosen.map((row) => row.recipientId).filter((id): id is string => Boolean(id));
+      if (ids.length > 0) {
+        await bulkSetFoodZoneByRecipientIds(ids, bulkZone);
+      }
+      for (const row of chosen.filter((r) => !r.recipientId && r.mobileLast10)) {
+        await saveRecipientFoodZone({
+          phone: row.phone,
+          foodZone: bulkZone,
+          name: row.name,
+          institution: row.institution,
+          designation: row.designation,
+          sourceKind: "representative",
+          sourcePartnerId: row.partnerId,
+        });
+      }
+      onChanged();
+      toast.success(`Food zone updated for ${chosen.length} record(s)`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not update zones");
+    } finally {
+      setZoneSaving(false);
+    }
+  }
+
+  async function updateRowZone(row: RepresentativeCouponRow, zone: FoodZone) {
+    if (!row.mobileLast10) return;
+    setZoneSaving(true);
+    try {
+      if (row.recipientId) {
+        await bulkSetFoodZoneByRecipientIds([row.recipientId], zone);
+      } else {
+        await saveRecipientFoodZone({
+          phone: row.phone,
+          foodZone: zone,
+          name: row.name,
+          institution: row.institution,
+          designation: row.designation,
+          sourceKind: "representative",
+          sourcePartnerId: row.partnerId,
+        });
+      }
+      onChanged();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save zone");
+    } finally {
+      setZoneSaving(false);
+    }
+  }
+
+  if (visibleReps.length === 0) return null;
+
   return (
     <Card>
       <CardHeader className="gap-3 sm:flex-row sm:items-start sm:justify-between">
@@ -194,7 +210,7 @@ function UniversityCard({
           Select all representatives
         </label>
         <ul className="space-y-3">
-          {card.representatives.map((row) => (
+          {visibleReps.map((row) => (
             <li key={row.selectionKey} className="rounded-lg border p-3">
               <div className="flex gap-3">
                 <Checkbox
@@ -222,16 +238,40 @@ function UniversityCard({
                   {!row.mobileLast10 ? (
                     <p className="text-sm text-destructive">This mobile number cannot be issued.</p>
                   ) : null}
-                  <IssuanceNote
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <span className="text-xs font-medium text-muted-foreground">Food zone</span>
+                    <RecipientFoodZoneSelect
+                      value={row.foodZone ?? defaultZoneForRow("representative")}
+                      disabled={zoneSaving || !row.mobileLast10}
+                      onChange={(zone) => void updateRowZone(row, zone)}
+                    />
+                    <span className="text-xs text-muted-foreground">
+                      Current: {foodZoneDisplay(row.foodZone)}
+                    </span>
+                  </div>
+                  <CompactCouponStatus
                     issuance={row.issuance}
-                    name={row.name}
-                    institution={row.institution}
+                    sharedMobile={row.sharedRecordCount > 1}
                   />
                 </div>
               </div>
             </li>
           ))}
         </ul>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <RecipientFoodZoneSelect value={bulkZone} onChange={setBulkZone} />
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={zoneSaving || selected.length === 0}
+              onClick={() => void applyBulkZone()}
+            >
+              Set zone for selected
+            </Button>
+          </div>
+        </div>
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" disabled={sending || selected.length === 0} onClick={() => deliver("resend")}>
             Resend
@@ -262,6 +302,10 @@ export function CouponsView() {
   const [employeeToDelete, setEmployeeToDelete] = useState<EmployeeRow | null>(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [employeeDeleting, setEmployeeDeleting] = useState(false);
+  const [partnerZoneFilter, setPartnerZoneFilter] = useState<FoodZoneFilter>("ALL");
+  const [employeeZoneFilter, setEmployeeZoneFilter] = useState<FoodZoneFilter>("ALL");
+  const [employeeBulkZone, setEmployeeBulkZone] = useState<FoodZone>("ZONE_2");
+  const [employeeZoneSaving, setEmployeeZoneSaving] = useState(false);
 
   const universities = useQuery({
     queryKey: ["coupon-universities"],
@@ -284,17 +328,17 @@ export function CouponsView() {
     },
   });
 
-  const rows = employees.data?.employees ?? [];
+  const employeeRows = employees.data?.employees ?? [];
+  const rows = employeeRows.filter((row) =>
+    matchesFoodZoneFilter(row.foodZone ?? defaultZoneForRow("employee"), employeeZoneFilter)
+  );
   const allEmployeeIds = rows.map((row) => row.id);
 
   useEffect(() => {
     setSelectedEmployees((current) => current.filter((id) => allEmployeeIds.includes(id)));
   }, [search, allEmployeeIds.join(",")]);
 
-  const visibleSelectedIds = useMemo(
-    () => selectedEmployees.filter((id) => allEmployeeIds.includes(id)),
-    [allEmployeeIds, selectedEmployees]
-  );
+  const visibleSelectedIds = selectedEmployees.filter((id) => allEmployeeIds.includes(id));
   const allEmployeesSelected =
     allEmployeeIds.length > 0 && allEmployeeIds.every((id) => visibleSelectedIds.includes(id));
 
@@ -442,17 +486,29 @@ export function CouponsView() {
               No universities have submitted representatives for this event.
             </p>
           ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium">Filter by zone</span>
+            <FoodZoneFilterSelect value={partnerZoneFilter} onChange={setPartnerZoneFilter} />
+          </div>
           <div className="grid gap-4">
             {universities.data?.cards.map((card) => (
               <UniversityCard
                 key={card.partnerId}
                 card={card}
-                onChanged={() => queryClient.invalidateQueries({ queryKey: ["coupon-universities"] })}
+                zoneFilter={partnerZoneFilter}
+                onChanged={() => {
+                  void queryClient.invalidateQueries({ queryKey: ["coupon-universities"] });
+                  void queryClient.invalidateQueries({ queryKey: ["coupon-employees"] });
+                }}
               />
             ))}
           </div>
         </TabsContent>
         <TabsContent value="employees" className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium">Filter by zone</span>
+            <FoodZoneFilterSelect value={employeeZoneFilter} onChange={setEmployeeZoneFilter} />
+          </div>
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <Input
               value={search}
@@ -542,6 +598,7 @@ export function CouponsView() {
                       <th className="py-2 pr-3 font-medium">Designation</th>
                       <th className="py-2 pr-3 font-medium">Institution</th>
                       <th className="py-2 pr-3 font-medium">Mobile</th>
+                      <th className="py-2 pr-3 font-medium">Food zone</th>
                       <th className="py-2 pr-3 font-medium">Coupon</th>
                       <th className="py-2 font-medium"> </th>
                     </tr>
@@ -573,32 +630,42 @@ export function CouponsView() {
                           <td className="py-3 pr-3">{row.institution}</td>
                           <td className="py-3 pr-3">{row.mobileNumber}</td>
                           <td className="py-3 pr-3">
-                            <p>Lunch: {mealLabel(row.issuance?.lunchStatus, row.issuance?.lunchDispatch)}</p>
-                            <p>Snacks: {mealLabel(row.issuance?.snacksStatus, row.issuance?.snacksDispatch)}</p>
-                            <p>
-                              Today: Lunch {row.issuance?.lunchRedeemedToday ? "redeemed" : "not redeemed"}, Snacks{" "}
-                              {row.issuance?.snacksRedeemedToday ? "redeemed" : "not redeemed"}
-                            </p>
-                            {row.issuance?.redemptions.length ? (
-                              <ul>
-                                {row.issuance.redemptions.map((redemption) => (
-                                  <li key={`${redemption.meal}-${redemption.redeemedAt}`}>
-                                    {redemption.servingLabel} · {formatAttendanceDateLabel(redemption.redemptionDate)} ·{" "}
-                                    {formatDateTimeKolkata(redemption.redeemedAt)} IST · {redemption.operatorName}
-                                  </li>
-                                ))}
-                              </ul>
-                            ) : null}
-                            {row.sharedMobile ? (
-                              <p className="text-amber-700">
-                                Shared mobile number. One lunch coupon and one snacks coupon cover
-                                every record with this number.
-                              </p>
-                            ) : null}
+                            <RecipientFoodZoneSelect
+                              value={row.foodZone ?? defaultZoneForRow("employee")}
+                              disabled={employeeZoneSaving}
+                              onChange={async (zone) => {
+                                setEmployeeZoneSaving(true);
+                                try {
+                                  if (row.recipientId) {
+                                    await bulkSetFoodZoneByRecipientIds([row.recipientId], zone);
+                                  } else {
+                                    await saveRecipientFoodZone({
+                                      phone: row.mobileNumber,
+                                      foodZone: zone,
+                                      name: row.name,
+                                      institution: row.institution,
+                                      designation: row.designation,
+                                      sourceKind: "employee",
+                                      sourceEmployeeId: row.id,
+                                    });
+                                  }
+                                  await queryClient.invalidateQueries({ queryKey: ["coupon-employees"] });
+                                  await queryClient.invalidateQueries({ queryKey: ["coupon-universities"] });
+                                } catch (error) {
+                                  toast.error(
+                                    error instanceof Error ? error.message : "Could not save zone"
+                                  );
+                                } finally {
+                                  setEmployeeZoneSaving(false);
+                                }
+                              }}
+                            />
+                          </td>
+                          <td className="py-3 pr-3 max-w-md">
+                            <CompactCouponStatus issuance={row.issuance} sharedMobile={row.sharedMobile} />
                             {shared && row.issuance ? (
-                              <p className="text-amber-700">
-                                Shared number. Existing coupon: {row.issuance.recipientName},{" "}
-                                {row.issuance.institution}.
+                              <p className="mt-1 text-xs text-amber-700">
+                                Shared identity: {row.issuance.recipientName}, {row.issuance.institution}.
                               </p>
                             ) : null}
                           </td>
@@ -641,6 +708,48 @@ export function CouponsView() {
               {!employees.isLoading && rows.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No employees match this search.</p>
               ) : null}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <RecipientFoodZoneSelect value={employeeBulkZone} onChange={setEmployeeBulkZone} />
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    disabled={employeeZoneSaving || visibleSelectedIds.length === 0}
+                    onClick={async () => {
+                      const chosen = employeeRows.filter((row) => visibleSelectedIds.includes(row.id));
+                      setEmployeeZoneSaving(true);
+                      try {
+                        const ids = chosen
+                          .map((row) => row.recipientId)
+                          .filter((id): id is string => Boolean(id));
+                        if (ids.length > 0) {
+                          await bulkSetFoodZoneByRecipientIds(ids, employeeBulkZone);
+                        }
+                        for (const row of chosen.filter((r) => !r.recipientId)) {
+                          await saveRecipientFoodZone({
+                            phone: row.mobileNumber,
+                            foodZone: employeeBulkZone,
+                            name: row.name,
+                            institution: row.institution,
+                            designation: row.designation,
+                            sourceKind: "employee",
+                            sourceEmployeeId: row.id,
+                          });
+                        }
+                        await queryClient.invalidateQueries({ queryKey: ["coupon-employees"] });
+                        toast.success(`Food zone updated for ${chosen.length} employee(s)`);
+                      } catch (error) {
+                        toast.error(error instanceof Error ? error.message : "Could not update zones");
+                      } finally {
+                        setEmployeeZoneSaving(false);
+                      }
+                    }}
+                  >
+                    Set zone for selected
+                  </Button>
+                </div>
+              </div>
               <div className="flex flex-wrap justify-end gap-2">
                 <Button
                   type="button"

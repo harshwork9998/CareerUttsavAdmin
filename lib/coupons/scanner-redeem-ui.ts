@@ -1,10 +1,15 @@
+import type { FoodZone } from "@/lib/coupons/food-zone";
+import { foodZoneLabel } from "@/lib/coupons/food-zone";
+
 export type FoodScannerRedeemOutcome =
   | "redeemed"
   | "already_redeemed"
   | "invalid"
   | "registration_qr"
   | "unknown"
-  | "refreshment_blocked_hours";
+  | "refreshment_blocked_hours"
+  | "wrong_zone"
+  | "operator_unassigned";
 
 export type FoodScannerServing =
   | "LUNCH"
@@ -15,6 +20,8 @@ export type FoodScannerResult = {
   outcome: FoodScannerRedeemOutcome;
   meal?: "LUNCH" | "SNACKS";
   serving?: FoodScannerServing;
+  message?: string;
+  recipientZone?: FoodZone;
 };
 
 export function foodScannerServingTitle(
@@ -32,6 +39,12 @@ export function foodScannerSuccessHeadline(
   result: FoodScannerResult,
   success: boolean
 ): string {
+  if (result.outcome === "operator_unassigned") {
+    return "Food zone not assigned";
+  }
+  if (result.outcome === "wrong_zone") {
+    return "Wrong zone";
+  }
   if (result.outcome === "refreshment_blocked_hours") {
     return "Refreshment unavailable 1 PM – 3 PM IST";
   }
@@ -48,4 +61,21 @@ export function foodScannerSuccessHeadline(
 
 export function foodScannerIsSuccessfulRedemption(result: FoodScannerResult): boolean {
   return result.outcome === "redeemed";
+}
+
+export function foodScannerIsErrorPanel(result: FoodScannerResult): boolean {
+  return (
+    result.outcome === "invalid" ||
+    result.outcome === "unknown" ||
+    result.outcome === "registration_qr" ||
+    result.outcome === "wrong_zone" ||
+    result.outcome === "operator_unassigned" ||
+    result.outcome === "refreshment_blocked_hours" ||
+    result.outcome === "already_redeemed"
+  );
+}
+
+export function foodScannerWrongZoneDetail(zone: FoodZone | undefined): string | null {
+  if (!zone) return null;
+  return `Assigned zone: ${foodZoneLabel(zone)}`;
 }

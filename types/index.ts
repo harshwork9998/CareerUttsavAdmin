@@ -71,11 +71,15 @@ export type RecentActivityType =
 
 // ─── Core entities ──────────────────────────────────────────────────────────
 
+export type FoodZone = "ZONE_1" | "ZONE_2";
+
 export interface User {
   id: string;
   name: string;
   email: string;
   phone?: string;
+  /** Authorised food redemption zone for operator / admin accounts. */
+  foodOperatorZone?: FoodZone | null;
   /** Links this Admin login to a Relationship Owner (SPOC) for follow-up scoping. */
   relationshipSpocId?: string | null;
   avatar?: string;

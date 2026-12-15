@@ -1,9 +1,7 @@
 import { FOOD_COUPON_CLAIM_STALE_MS } from "@/lib/coupons/dispatch-rules";
 import type { FoodCouponType } from "@/lib/coupons/template";
-import {
-  lunchCouponTemplateMessage,
-  refreshmentCouponTemplateMessage,
-} from "@/lib/coupons/template";
+import type { FoodZone } from "@/lib/coupons/food-zone";
+import { couponTemplateMessageForDispatch } from "@/lib/coupons/template";
 import { CURRENT_EVENT_ID } from "@/lib/current-events";
 import { toWhatsAppRecipientWaId } from "@/lib/server/whatsapp/campaign-phone";
 import {
@@ -42,6 +40,7 @@ type RecipientRow = {
   recipientName: string;
   designation: string | null;
   institution: string;
+  foodZone: FoodZone;
   coupons: MealRow[];
 };
 
@@ -64,6 +63,7 @@ export type CouponDispatchDeps = {
   send: (input: {
     to: string;
     couponType: FoodCouponType;
+    foodZone: FoodZone;
     mediaId: string;
   }) => Promise<{ ok: true; messageId: string } | { ok: false; error: string }>;
 };
@@ -103,6 +103,7 @@ const prismaDeps: CouponDispatchDeps = {
       recipientName: row.recipientName,
       designation: row.designation,
       institution: row.institution,
+      foodZone: row.foodZone as FoodZone,
       coupons: row.coupons.map((coupon) => ({
         id: coupon.id,
         mealType: coupon.mealType,
@@ -187,10 +188,12 @@ const prismaDeps: CouponDispatchDeps = {
     if (process.env.CAREER_UTTSAV_DISPOSABLE_DEV === "1") {
       return { ok: false, error: "disposable_dev_blocked" };
     }
-    const message =
-      input.couponType === "lunch"
-        ? lunchCouponTemplateMessage({ to: input.to, mediaId: input.mediaId })
-        : refreshmentCouponTemplateMessage({ to: input.to, mediaId: input.mediaId });
+    const message = couponTemplateMessageForDispatch({
+      to: input.to,
+      couponType: input.couponType,
+      zone: input.foodZone,
+      mediaId: input.mediaId,
+    });
     const sent = await sendWhatsAppTemplate(message);
     if (!sent.success) return { ok: false, error: sent.errorCode };
     return { ok: true, messageId: sent.messageId };
@@ -265,14 +268,17 @@ export async function dispatchCouponMessages(
       };
       let ownedAt: Date | null = null;
       try {
+        const zoneAtRender =
+          (await deps.loadRecipient(eventId, pair.mobileLast10))?.foodZone ?? recipient.foodZone;
         const png = await deps.render({
           meal: mealType,
+          foodZone: zoneAtRender,
           recipientName: recipient.recipientName,
           designation: recipient.designation,
           institution: recipient.institution,
           token: row.token,
         });
-        const uploaded = await deps.upload(png, `${couponType}-coupon.png`);
+        let uploaded = await deps.upload(png, `${couponType}-coupon.png`);
         ownedAt = await deps.confirmClaim({
           couponId: row.id,
           claimedAt: now,
@@ -293,9 +299,35 @@ export async function dispatchCouponMessages(
           });
           continue;
         }
+        const zoneAtSend =
+          (await deps.loadRecipient(eventId, pair.mobileLast10))?.foodZone ?? zoneAtRender;
+        if (zoneAtSend !== zoneAtRender) {
+          const revised = await deps.render({
+            meal: mealType,
+            foodZone: zoneAtSend,
+            recipientName: recipient.recipientName,
+            designation: recipient.designation,
+            institution: recipient.institution,
+            token: row.token,
+          });
+          const reupload = await deps.upload(revised, `${couponType}-coupon.png`);
+          if (!reupload.ok) {
+            await deps.markFailed(row.id, reupload.error, now, ownedAt);
+            meals.push({
+              meal: couponType,
+              action: "failed",
+              status: "FAILED",
+              dispatchKind,
+              reason: "The coupon image could not be uploaded after a zone change",
+            });
+            continue;
+          }
+          uploaded = reupload;
+        }
         const sent = await deps.send({
           to: waId,
           couponType,
+          foodZone: zoneAtSend,
           mediaId: uploaded.mediaId,
         });
         if (!sent.ok) {

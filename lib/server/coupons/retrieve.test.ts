@@ -17,6 +17,7 @@ describe("food coupon keyword retrieval", () => {
             recipientName: "Asha Rao",
             designation: "Dean",
             institution: "River College",
+            foodZone: "ZONE_1",
           };
         },
         async render(input) {

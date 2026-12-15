@@ -41,8 +41,8 @@ describePg("employee delete vs redemption race (PostgreSQL)", () => {
     const now = new Date();
     await client.query(
       `INSERT INTO admin_users (
-        id, name, email, role, "roleId", status, "passwordHash", "createdAt", "updatedAt"
-      ) VALUES ($1, 'Race Food Op', $2, 'food_operator', 'role-food-operator', 'Active', 'test', $3, $3)`,
+        id, name, email, role, "roleId", status, "passwordHash", "createdAt", "updatedAt", "foodOperatorZone"
+      ) VALUES ($1, 'Race Food Op', $2, 'food_operator', 'role-food-operator', 'Active', 'test', $3, $3, 'ZONE_2')`,
       [operatorId, `race-food-${randomUUID()}@test.local`, now]
     );
     const col = await client.query<{ exists: boolean }>(

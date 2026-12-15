@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 
 import { Prisma, type CouponRedemptionServingSlot as PrismaServingSlot } from "@/lib/generated/prisma/client";
+import type { FoodZone } from "@/lib/coupons/food-zone";
+import { wrongZoneMessage } from "@/lib/coupons/food-zone";
 import { isFoodCouponQrPayload, FOOD_COUPON_QR_PREFIX } from "@/lib/coupons/food-coupon";
 import {
   COUPON_REDEMPTION_SERVING_SLOT,
@@ -35,7 +37,9 @@ export type FoodRedemptionResult =
       redeemedAt: string;
       redemptionDate: string;
     }
-  | { outcome: "invalid" | "registration_qr" | "unknown" | "refreshment_blocked_hours" };
+  | { outcome: "invalid" | "registration_qr" | "unknown" | "refreshment_blocked_hours" }
+  | { outcome: "wrong_zone"; recipientZone: FoodZone; message: string }
+  | { outcome: "operator_unassigned"; message: string };
 
 type CouponMatch = {
   id: string;
@@ -43,6 +47,7 @@ type CouponMatch = {
   recipientName: string;
   designation: string | null;
   institution: string;
+  recipientZone: FoodZone;
 };
 
 export type FoodRedemptionStore = {
@@ -53,6 +58,7 @@ export type FoodRedemptionStore = {
     redeemedAt: Date;
     operatorId: string;
     servingSlot: CouponRedemptionServingSlot;
+    operatorZone: FoodZone;
   }) => Promise<{ ok: true } | { conflict: true }>;
   listRedemptionsForDate: (
     couponId: string,
@@ -103,6 +109,7 @@ type LockedCouponRow = {
   institution: string;
   sourceKind: string;
   sourceEmployeeId: string | null;
+  foodZone: FoodZone;
 };
 
 /** Serialize redemption vs employee revoke: lock coupon row, then active employee row when applicable. */
@@ -122,6 +129,7 @@ export function createPrismaRedemptionStore(tx: PrismaTransactionClient): FoodRe
               institution: true,
               sourceKind: true,
               sourceEmployeeId: true,
+              foodZone: true,
             },
           },
         },
@@ -143,11 +151,12 @@ export function createPrismaRedemptionStore(tx: PrismaTransactionClient): FoodRe
                r.designation,
                r.institution,
                r."sourceKind",
-               r."sourceEmployeeId"
+               r."sourceEmployeeId",
+               r."foodZone"::text AS "foodZone"
         FROM coupons c
         INNER JOIN coupon_recipients r ON r.id = c."recipientId"
         WHERE c.token = ${token}
-        FOR UPDATE OF c
+        FOR UPDATE OF c, r
       `;
       const coupon = rows[0];
       if (!coupon || coupon.revokedAt) return null;
@@ -157,9 +166,11 @@ export function createPrismaRedemptionStore(tx: PrismaTransactionClient): FoodRe
         recipientName: coupon.recipientName,
         designation: coupon.designation,
         institution: coupon.institution,
+        recipientZone: coupon.foodZone as FoodZone,
       };
     },
     async insertRedemption(input) {
+      await tx.$executeRaw`SAVEPOINT coupon_redeem_insert`;
       try {
         await tx.couponRedemption.create({
           data: {
@@ -169,10 +180,13 @@ export function createPrismaRedemptionStore(tx: PrismaTransactionClient): FoodRe
             redeemedAt: input.redeemedAt,
             operatorId: input.operatorId,
             servingSlot: input.servingSlot as PrismaServingSlot,
+            redeemedAtOperatorZone: input.operatorZone,
           },
         });
+        await tx.$executeRaw`RELEASE SAVEPOINT coupon_redeem_insert`;
         return { ok: true };
       } catch (error) {
+        await tx.$executeRaw`ROLLBACK TO SAVEPOINT coupon_redeem_insert`;
         if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
           return { conflict: true };
         }
@@ -206,7 +220,7 @@ function baseRecipient(coupon: CouponMatch) {
 
 async function redeemLunch(
   coupon: CouponMatch,
-  input: { operatorId: string; now: Date; redemptionDate: string },
+  input: { operatorId: string; now: Date; redemptionDate: string; operatorZone: FoodZone },
   store: FoodRedemptionStore
 ): Promise<FoodRedemptionResult> {
   const servingSlot = COUPON_REDEMPTION_SERVING_SLOT.LUNCH;
@@ -216,6 +230,7 @@ async function redeemLunch(
     redeemedAt: input.now,
     operatorId: input.operatorId,
     servingSlot,
+    operatorZone: input.operatorZone,
   });
   if ("conflict" in inserted) {
     const existing = (
@@ -240,7 +255,7 @@ async function redeemLunch(
 
 async function redeemRefreshment(
   coupon: CouponMatch,
-  input: { operatorId: string; now: Date; redemptionDate: string },
+  input: { operatorId: string; now: Date; redemptionDate: string; operatorZone: FoodZone },
   store: FoodRedemptionStore
 ): Promise<FoodRedemptionResult> {
   const eligibility = refreshmentEligibilityAt(input.now);
@@ -297,6 +312,7 @@ async function redeemRefreshment(
     redeemedAt: input.now,
     operatorId: input.operatorId,
     servingSlot: targetSlot,
+    operatorZone: input.operatorZone,
   });
   if ("conflict" in inserted) {
     const row = existing.find((item) => item.servingSlot === targetSlot);
@@ -319,29 +335,58 @@ async function redeemRefreshment(
 
 async function redeemFoodCouponWithStore(
   input: { qrPayload: string; operatorId: string; now?: Date },
-  store: FoodRedemptionStore
+  store: FoodRedemptionStore,
+  operatorZone: FoodZone
 ): Promise<FoodRedemptionResult> {
   const parsed = parseFoodCouponScan(input.qrPayload);
   if ("outcome" in parsed) return parsed;
   const coupon = await store.findByToken(parsed.token);
   if (!coupon) return { outcome: "unknown" };
+  if (coupon.recipientZone !== operatorZone) {
+    return {
+      outcome: "wrong_zone",
+      recipientZone: coupon.recipientZone,
+      message: wrongZoneMessage(coupon.recipientZone),
+    };
+  }
   const now = input.now ?? new Date();
   const redemptionDate = istCalendarDate(now);
+  const base = { operatorId: input.operatorId, now, redemptionDate, operatorZone };
   if (coupon.mealType === "LUNCH") {
-    return redeemLunch(coupon, { operatorId: input.operatorId, now, redemptionDate }, store);
+    return redeemLunch(coupon, base, store);
   }
-  return redeemRefreshment(coupon, { operatorId: input.operatorId, now, redemptionDate }, store);
+  return redeemRefreshment(coupon, base, store);
 }
 
 export async function redeemFoodCoupon(
   input: { qrPayload: string; operatorId: string; now?: Date },
-  store?: FoodRedemptionStore
+  store?: FoodRedemptionStore,
+  operatorZoneForTest?: FoodZone
 ): Promise<FoodRedemptionResult> {
   if (store) {
-    return redeemFoodCouponWithStore(input, store);
+    if (!operatorZoneForTest) {
+      throw new Error("operatorZoneForTest is required with an injected store");
+    }
+    return redeemFoodCouponWithStore(input, store, operatorZoneForTest);
   }
   return prisma.$transaction(
-    async (tx) => redeemFoodCouponWithStore(input, createPrismaRedemptionStore(tx)),
+    async (tx) => {
+      const operatorRows = await tx.$queryRaw<Array<{ foodOperatorZone: string | null }>>`
+        SELECT "foodOperatorZone"::text AS "foodOperatorZone"
+        FROM admin_users
+        WHERE id = ${input.operatorId}
+        FOR UPDATE
+      `;
+      const zoneRaw = operatorRows[0]?.foodOperatorZone;
+      if (!zoneRaw) {
+        return {
+          outcome: "operator_unassigned",
+          message: "This account is not assigned to a Food Zone. Contact a Superuser.",
+        } satisfies FoodRedemptionResult;
+      }
+      const operatorZone = zoneRaw as FoodZone;
+      return redeemFoodCouponWithStore(input, createPrismaRedemptionStore(tx), operatorZone);
+    },
     { maxWait: 15_000, timeout: 20_000 }
   );
 }

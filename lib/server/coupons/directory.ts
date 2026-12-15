@@ -1,4 +1,11 @@
-import type { CouponIssuanceView, CouponRedemptionView } from "@/lib/coupons/representatives";
+import type { FoodZone } from "@/lib/coupons/food-zone";
+import { foodZoneLabel } from "@/lib/coupons/food-zone";
+import { COUPON_REDEMPTION_SERVING_SLOT } from "@/lib/coupons/redemption-serving";
+import type {
+  CouponIssuanceView,
+  CouponRedemptionView,
+  RecipientDirectoryMeta,
+} from "@/lib/coupons/representatives";
 import { universityCardsFromPartners } from "@/lib/coupons/representatives";
 import { CURRENT_EVENT_ID } from "@/lib/current-events";
 import { attendanceDateKey, istCalendarDate } from "@/lib/registration-attendance";
@@ -12,6 +19,7 @@ type CouponRow = {
     redeemedOn: Date;
     redeemedAt: Date;
     servingSlot: string;
+    redeemedAtOperatorZone: string | null;
     operator: { name: string } | null;
   }[];
 };
@@ -54,6 +62,16 @@ function issuanceFromCoupons(
           ),
           redemptionDate: attendanceDateKey(redemption.redeemedOn),
           redeemedAt: redemption.redeemedAt.toISOString(),
+          redemptionZone:
+            redemption.redeemedAtOperatorZone === "ZONE_1" ||
+            redemption.redeemedAtOperatorZone === "ZONE_2"
+              ? (redemption.redeemedAtOperatorZone as FoodZone)
+              : null,
+          redemptionZoneLabel:
+            redemption.redeemedAtOperatorZone === "ZONE_1" ||
+            redemption.redeemedAtOperatorZone === "ZONE_2"
+              ? foodZoneLabel(redemption.redeemedAtOperatorZone as FoodZone)
+              : null,
           operatorName: redemption.operator?.name ?? "Unknown operator",
         }))
       : []
@@ -73,6 +91,24 @@ function issuanceFromCoupons(
     snacksRedeemedToday: redemptions.some(
       (row) => row.meal === "SNACKS" && row.redemptionDate === today
     ),
+    refreshmentMorningRedeemedToday: coupons.some((coupon) =>
+      coupon.mealType === "SNACKS"
+        ? coupon.redemptions.some(
+            (redemption) =>
+              attendanceDateKey(redemption.redeemedOn) === today &&
+              redemption.servingSlot === COUPON_REDEMPTION_SERVING_SLOT.REFRESHMENT_MORNING
+          )
+        : false
+    ),
+    refreshmentAfternoonRedeemedToday: coupons.some((coupon) =>
+      coupon.mealType === "SNACKS"
+        ? coupon.redemptions.some(
+            (redemption) =>
+              attendanceDateKey(redemption.redeemedOn) === today &&
+              redemption.servingSlot === COUPON_REDEMPTION_SERVING_SLOT.REFRESHMENT_AFTERNOON
+          )
+        : false
+    ),
     redemptions,
   };
 }
@@ -87,6 +123,7 @@ const couponInclude = {
         redeemedOn: true,
         redeemedAt: true,
         servingSlot: true,
+        redeemedAtOperatorZone: true,
         operator: { select: { name: true } },
       },
       orderBy: { redeemedAt: "desc" as const },
@@ -94,8 +131,23 @@ const couponInclude = {
   },
 };
 
+export async function recipientMetaByMobile(eventId = CURRENT_EVENT_ID) {
+  const rows = await prisma.couponRecipient.findMany({
+    where: { eventId },
+    select: { id: true, mobileLast10: true, foodZone: true },
+  });
+  const map = new Map<string, RecipientDirectoryMeta>();
+  for (const row of rows) {
+    map.set(row.mobileLast10, {
+      recipientId: row.id,
+      foodZone: row.foodZone as FoodZone,
+    });
+  }
+  return map;
+}
+
 export async function listUniversityCouponCards(eventId = CURRENT_EVENT_ID) {
-  const [partners, recipients, employees] = await Promise.all([
+  const [partners, recipients, employees, recipientMeta] = await Promise.all([
     prisma.partner.findMany({
       select: { id: true, name: true, portalRepresentatives: true },
       orderBy: { name: "asc" },
@@ -108,6 +160,7 @@ export async function listUniversityCouponCards(eventId = CURRENT_EVENT_ID) {
       where: { eventId, deletedAt: null },
       select: { mobileLast10: true },
     }),
+    recipientMetaByMobile(eventId),
   ]);
   const issuanceByMobile = new Map<string, CouponIssuanceView>();
   for (const recipient of recipients) {
@@ -122,7 +175,13 @@ export async function listUniversityCouponCards(eventId = CURRENT_EVENT_ID) {
       )
     );
   }
-  return universityCardsFromPartners(partners, issuanceByMobile, eventId, employees);
+  return universityCardsFromPartners(
+    partners,
+    issuanceByMobile,
+    eventId,
+    employees,
+    recipientMeta
+  );
 }
 
 export async function employeeIssuanceByMobile(eventId = CURRENT_EVENT_ID) {

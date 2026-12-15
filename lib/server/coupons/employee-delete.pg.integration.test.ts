@@ -18,6 +18,8 @@ describePg("coupon employee delete (PostgreSQL)", () => {
   let client: Client;
   const mobile = `9${String(Date.now()).slice(-9)}`;
   let employeeId = "";
+  let operatorZone1 = "";
+  let operatorZone2 = "";
 
   beforeAll(async () => {
     client = new Client({ connectionString: testUrl });
@@ -34,6 +36,23 @@ describePg("coupon employee delete (PostgreSQL)", () => {
       throw new Error("Apply migration 20261211100000_coupon_employee_soft_delete on disposable DB");
     }
     employeeId = randomUUID();
+    operatorZone1 = `emp-del-z1-${randomUUID()}`;
+    operatorZone2 = `emp-del-z2-${randomUUID()}`;
+    const now = new Date();
+    await client.query(
+      `INSERT INTO admin_users (
+        id, name, email, role, "roleId", status, "passwordHash", "createdAt", "updatedAt", "foodOperatorZone"
+      ) VALUES
+        ($1, 'Emp Delete Z1', $2, 'user', 'role-user', 'Active', 'test', $4, $4, 'ZONE_1'),
+        ($5, 'Emp Delete Z2', $3, 'superuser', 'role-superuser', 'Active', 'test', $4, $4, 'ZONE_2')`,
+      [
+        operatorZone1,
+        `emp-del-z1-${randomUUID()}@test.local`,
+        `emp-del-z2-${randomUUID()}@test.local`,
+        now,
+        operatorZone2,
+      ]
+    );
     await client.query(
       `INSERT INTO coupon_employees (
         id, "eventId", "name", designation, institution, "mobileNumber", "mobileLast10", "updatedAt"
@@ -45,6 +64,7 @@ describePg("coupon employee delete (PostgreSQL)", () => {
   afterAll(async () => {
     await client.query(`DELETE FROM coupon_recipients WHERE "mobileLast10" = $1`, [mobile]);
     await client.query(`DELETE FROM coupon_employees WHERE "mobileLast10" = $1`, [mobile]);
+    await client.query(`DELETE FROM admin_users WHERE id = ANY($1::text[])`, [[operatorZone1, operatorZone2]]).catch(() => {});
     await client?.end();
   });
 
@@ -64,7 +84,11 @@ describePg("coupon employee delete (PostgreSQL)", () => {
     expect(lunchToken).toBeTruthy();
 
     const before = await client.query<{ count: string }>(
-      `SELECT COUNT(*)::text AS count FROM coupon_redemptions`
+      `SELECT COUNT(*)::text AS count FROM coupon_redemptions cr
+       JOIN coupons c ON c.id = cr."couponId"
+       JOIN coupon_recipients r ON r.id = c."recipientId"
+       WHERE r."mobileLast10" = $1`,
+      [mobile]
     );
 
     const deleted = await softDeleteCouponEmployee(employeeId);
@@ -80,13 +104,17 @@ describePg("coupon employee delete (PostgreSQL)", () => {
 
     const redeem = await redeemFoodCoupon({
       qrPayload: foodCouponQrPayload(lunchToken!),
-      operatorId: "op-1",
+      operatorId: operatorZone2,
       now: new Date("2026-12-19T06:00:00.000Z"),
     });
     expect(redeem.outcome).toBe("unknown");
 
     const after = await client.query<{ count: string }>(
-      `SELECT COUNT(*)::text AS count FROM coupon_redemptions`
+      `SELECT COUNT(*)::text AS count FROM coupon_redemptions cr
+       JOIN coupons c ON c.id = cr."couponId"
+       JOIN coupon_recipients r ON r.id = c."recipientId"
+       WHERE r."mobileLast10" = $1`,
+      [mobile]
     );
     expect(after.rows[0]?.count).toBe(before.rows[0]?.count);
 
@@ -104,8 +132,8 @@ describePg("coupon employee delete (PostgreSQL)", () => {
     try {
       await client.query(
         `INSERT INTO coupon_recipients (
-          id, "eventId", "mobileLast10", "recipientName", institution, "sourceKind", "sourcePartnerId"
-        ) VALUES ($1, 'evt-001', $2, 'Rep', 'Partner U', 'representative', 'partner-1')`,
+          id, "eventId", "mobileLast10", "recipientName", institution, "sourceKind", "sourcePartnerId", "foodZone"
+        ) VALUES ($1, 'evt-001', $2, 'Rep', 'Partner U', 'representative', 'partner-1', 'ZONE_1')`,
         [recipientId, repMobile]
       );
       await client.query(
@@ -124,14 +152,14 @@ describePg("coupon employee delete (PostgreSQL)", () => {
       const redeem = await redeemFoodCoupon(
         {
           qrPayload: foodCouponQrPayload(lunchToken),
-          operatorId: "op-1",
+          operatorId: operatorZone1,
           now: new Date("2026-12-19T06:00:00.000Z"),
         },
         {
           async findByToken(token) {
             const row = await client.query(
               `SELECT c.id, c."mealType", c."revokedAt", r."recipientName", r.designation, r.institution,
-                      r."sourceKind", r."sourceEmployeeId"
+                      r."sourceKind", r."sourceEmployeeId", r."foodZone"::text AS "foodZone"
                FROM coupons c JOIN coupon_recipients r ON r.id = c."recipientId" WHERE c.token = $1`,
               [token]
             );
@@ -150,6 +178,7 @@ describePg("coupon employee delete (PostgreSQL)", () => {
               recipientName: hit.recipientName,
               designation: hit.designation,
               institution: hit.institution,
+              recipientZone: hit.foodZone,
             };
           },
           async insertRedemption(input) {
@@ -163,7 +192,8 @@ describePg("coupon employee delete (PostgreSQL)", () => {
           async listRedemptionsForDate() {
             return [];
           },
-        }
+        },
+        "ZONE_1"
       );
       expect(redeem.outcome).toBe("redeemed");
     } finally {

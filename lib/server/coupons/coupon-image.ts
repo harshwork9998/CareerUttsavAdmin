@@ -6,20 +6,18 @@ import { loadSync, type Font } from "opentype.js";
 import QRCode from "qrcode";
 import sharp from "sharp";
 
+import type { FoodZone } from "@/lib/coupons/food-zone";
 import { foodCouponQrPayload } from "@/lib/coupons/food-coupon";
 import {
   assertBaseMatchesApproved,
   COUPON_ARTWORK_REFERENCE_WIDTH,
   COUPON_LAYOUT_PATH,
-  layoutForMeal,
+  layoutForMealAndZone,
   qrPixelSizeForBox,
   qrPlacementInBox,
   type CouponMealLayout,
 } from "@/lib/server/coupons/coupon-artwork-layout";
-import {
-  LUNCH_LOUNGE_ARTWORK_PATH,
-  REFRESHMENT_PASS_ARTWORK_PATH,
-} from "@/lib/server/coupons/coupon-artwork-paths";
+import { artworkPathForMealZone } from "@/lib/server/coupons/coupon-artwork-paths";
 import { drawable, fitTextBlock, type FittedTextBlock } from "@/lib/server/coupons/coupon-text-layout";
 import {
   EVENT_PASS_FONT_PATH,
@@ -31,6 +29,7 @@ export { COUPON_ARTWORK_REFERENCE_WIDTH };
 
 export type CouponImageInput = {
   meal: "LUNCH" | "SNACKS";
+  foodZone: FoodZone;
   recipientName: string;
   designation?: string | null;
   institution: string;
@@ -77,12 +76,8 @@ function textPaths(
     .join("\n");
 }
 
-function artworkPath(meal: "LUNCH" | "SNACKS"): string {
-  return meal === "LUNCH" ? LUNCH_LOUNGE_ARTWORK_PATH : REFRESHMENT_PASS_ARTWORK_PATH;
-}
-
-export function assertCouponArtworkAvailable(meal: "LUNCH" | "SNACKS"): void {
-  const file = artworkPath(meal);
+export function assertCouponArtworkAvailable(meal: "LUNCH" | "SNACKS", zone: FoodZone): void {
+  const file = artworkPathForMealZone(meal, zone);
   if (!existsSync(file)) {
     throw new Error(`Missing approved food coupon artwork base: ${file}`);
   }
@@ -92,14 +87,14 @@ export function assertCouponArtworkAvailable(meal: "LUNCH" | "SNACKS"): void {
   if (!existsSync(COUPON_DETAIL_FONT_PATH)) {
     throw new Error(`Missing coupon detail font: ${COUPON_DETAIL_FONT_PATH}`);
   }
-  assertBaseMatchesApproved(meal, readFileSync(file));
+  assertBaseMatchesApproved({ meal, zone, base: readFileSync(file) });
 }
 
-async function loadArtworkBase(meal: "LUNCH" | "SNACKS"): Promise<Buffer | null> {
-  const file = artworkPath(meal);
+async function loadArtworkBase(meal: "LUNCH" | "SNACKS", zone: FoodZone): Promise<Buffer | null> {
+  const file = artworkPathForMealZone(meal, zone);
   if (!existsSync(file)) return null;
   const buf = await readFile(file);
-  assertBaseMatchesApproved(meal, buf);
+  assertBaseMatchesApproved({ meal, zone, base: buf });
   return buf;
 }
 
@@ -145,16 +140,16 @@ async function artworkDimensions(base: Buffer): Promise<{ width: number; height:
 
 export async function renderFoodCouponPng(input: CouponImageInput): Promise<Buffer> {
   const inProduction = process.env.NODE_ENV === "production";
-  const artworkBase = await loadArtworkBase(input.meal);
+  const artworkBase = await loadArtworkBase(input.meal, input.foodZone);
   if (inProduction && !artworkBase) {
-    assertCouponArtworkAvailable(input.meal);
+    assertCouponArtworkAvailable(input.meal, input.foodZone);
   }
   if (!artworkBase) {
-    throw new Error(`Missing approved coupon artwork base for ${input.meal}`);
+    throw new Error(`Missing approved coupon artwork base for ${input.meal} ${input.foodZone}`);
   }
 
   await artworkDimensions(artworkBase);
-  const layout = layoutForMeal(input.meal);
+  const layout = layoutForMealAndZone(input.meal, input.foodZone);
   const qrSize = qrPixelSizeForBox(layout.qrBox);
   const qr = qrPlacementInBox(layout.qrBox, qrSize);
   if (qr.y + qr.size > layout.scanInstructionsTop) {
@@ -177,17 +172,20 @@ export async function renderFoodCouponPng(input: CouponImageInput): Promise<Buff
     .toBuffer();
 }
 
-export async function getCouponQrPlacement(meal: "LUNCH" | "SNACKS"): Promise<{
+export async function getCouponQrPlacement(
+  meal: "LUNCH" | "SNACKS",
+  zone: FoodZone
+): Promise<{
   width: number;
   height: number;
   qrX: number;
   qrY: number;
   qrSize: number;
 }> {
-  const base = await loadArtworkBase(meal);
+  const base = await loadArtworkBase(meal, zone);
   if (!base) throw new Error("Artwork base missing");
   const { width } = await artworkDimensions(base);
-  const layout = layoutForMeal(meal);
+  const layout = layoutForMealAndZone(meal, zone);
   const qrSize = qrPixelSizeForBox(layout.qrBox);
   const qr = qrPlacementInBox(layout.qrBox, qrSize);
   return {

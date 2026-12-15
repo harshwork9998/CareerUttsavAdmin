@@ -192,8 +192,8 @@ async function main() {
 
   const afterAll = await countMigrations(replay);
   console.log(JSON.stringify({ final_migrations_applied: afterAll.count }));
-  if (afterAll.count !== 34) {
-    fail(`Expected 34 migrations, got ${afterAll.count}`);
+  if (afterAll.count !== 35) {
+    fail(`Expected 35 migrations, got ${afterAll.count}`);
   }
 
   run("node", ["scripts/verify-migration-ledger-checksums.mjs"], {

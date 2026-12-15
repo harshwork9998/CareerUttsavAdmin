@@ -59,17 +59,17 @@ describeReplay("coupon migration clean replay (PostgreSQL)", () => {
     await client?.end();
   });
 
-  it("has 34 applied migrations with ledger checksums matching all migration files", async () => {
+  it("has 35 applied migrations with ledger checksums matching all migration files", async () => {
     const applied = await client.query<{ n: number }>(
       `SELECT COUNT(*)::int AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL`
     );
-    expect(applied.rows[0]?.n).toBe(34);
+    expect(applied.rows[0]?.n).toBe(35);
 
     const dirs = readdirSync(join(process.cwd(), "prisma/migrations"), { withFileTypes: true })
       .filter((d) => d.isDirectory())
       .map((d) => d.name)
       .sort();
-    expect(dirs.length).toBe(34);
+    expect(dirs.length).toBe(35);
 
     for (const name of dirs) {
       const sql = readFileSync(join(process.cwd(), "prisma/migrations", name, "migration.sql"), "utf8");
@@ -166,8 +166,8 @@ describeReplay("coupon migration clean replay (PostgreSQL)", () => {
     try {
       await client.query(
         `INSERT INTO coupon_recipients (
-          id, "eventId", "mobileLast10", "recipientName", institution, "sourceKind"
-        ) VALUES ($1, 'evt-001', $2, 'Unique', 'CU', 'representative')`,
+          id, "eventId", "mobileLast10", "recipientName", institution, "sourceKind", "foodZone"
+        ) VALUES ($1, 'evt-001', $2, 'Unique', 'CU', 'representative', 'ZONE_1')`,
         [recipientId, mobile]
       );
       await client.query(

@@ -2,9 +2,11 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import type { FoodZone } from "@/lib/coupons/food-zone";
 import {
-  LUNCH_LOUNGE_ARTWORK_PATH,
-  REFRESHMENT_PASS_ARTWORK_PATH,
+  artworkPathForMealZone,
+  ZONE_LUNCH_ARTWORK_PATHS,
+  ZONE_REFRESHMENT_ARTWORK_PATHS,
 } from "@/lib/server/coupons/coupon-artwork-paths";
 
 /** Box coordinates: [left, top, rightExclusive, bottomExclusive] in canvas pixels. */
@@ -35,6 +37,16 @@ export type CouponMealLayout = {
   qrBox: CouponBox;
   expectedBaseSha256: string;
   basePath: string;
+  templateKey: string;
+};
+
+type LayoutTemplate = {
+  base: string;
+  nameBox: CouponBox;
+  detailBox: CouponBox;
+  qrBox: CouponBox;
+  scanTextTop: number;
+  sha256: string;
 };
 
 type LayoutJson = {
@@ -55,27 +67,12 @@ type LayoutJson = {
       color: string;
     };
   };
-  templates: {
-    lunch: {
-      nameBox: CouponBox;
-      detailBox: CouponBox;
-      qrBox: CouponBox;
-      scanTextTop: number;
-      sha256: string;
-    };
-    refreshment: {
-      nameBox: CouponBox;
-      detailBox: CouponBox;
-      qrBox: CouponBox;
-      scanTextTop: number;
-      sha256: string;
-    };
-  };
+  templates: Record<string, LayoutTemplate>;
 };
 
 export const COUPON_LAYOUT_PATH = path.join(process.cwd(), "public", "coupons", "coupon-layout.json");
 
-export const COUPON_ARTWORK_REFERENCE_WIDTH = 1600;
+export const COUPON_ARTWORK_REFERENCE_WIDTH = 1254;
 
 let cachedLayout: LayoutJson | null = null;
 
@@ -105,10 +102,18 @@ function boxToTextRegion(box: CouponBox, style: LayoutJson["styles"]["name"]): C
   };
 }
 
+function templateKeyFor(meal: "LUNCH" | "SNACKS", zone: FoodZone): string {
+  if (meal === "LUNCH") {
+    return zone === "ZONE_1" ? "zone1_lunch" : "zone2_lunch";
+  }
+  return zone === "ZONE_1" ? "zone1_refreshment" : "zone2_refreshment";
+}
+
 function mealLayoutFromTemplate(
-  template: LayoutJson["templates"]["lunch"],
+  template: LayoutTemplate,
   basePath: string,
-  styles: LayoutJson["styles"]
+  styles: LayoutJson["styles"],
+  templateKey: string
 ): CouponMealLayout {
   const json = loadLayoutJson();
   return {
@@ -121,20 +126,29 @@ function mealLayoutFromTemplate(
     qrBox: template.qrBox,
     expectedBaseSha256: template.sha256.toLowerCase(),
     basePath,
+    templateKey,
   };
 }
 
-export function layoutForMeal(meal: "LUNCH" | "SNACKS"): CouponMealLayout {
+export function layoutForMealAndZone(meal: "LUNCH" | "SNACKS", zone: FoodZone): CouponMealLayout {
   const json = loadLayoutJson();
   if (json.canvas.width !== COUPON_ARTWORK_REFERENCE_WIDTH || json.canvas.height !== COUPON_ARTWORK_REFERENCE_WIDTH) {
     throw new Error(
       `coupon-layout.json canvas must be ${COUPON_ARTWORK_REFERENCE_WIDTH}×${COUPON_ARTWORK_REFERENCE_WIDTH}`
     );
   }
-  if (meal === "LUNCH") {
-    return mealLayoutFromTemplate(json.templates.lunch, LUNCH_LOUNGE_ARTWORK_PATH, json.styles);
+  const key = templateKeyFor(meal, zone);
+  const template = json.templates[key];
+  if (!template) {
+    throw new Error(`Missing coupon-layout template: ${key}`);
   }
-  return mealLayoutFromTemplate(json.templates.refreshment, REFRESHMENT_PASS_ARTWORK_PATH, json.styles);
+  const basePath = artworkPathForMealZone(meal, zone);
+  return mealLayoutFromTemplate(template, basePath, json.styles, key);
+}
+
+/** @deprecated Use layoutForMealAndZone */
+export function layoutForMeal(meal: "LUNCH" | "SNACKS"): CouponMealLayout {
+  return layoutForMealAndZone(meal, "ZONE_1");
 }
 
 export function qrPixelSizeForBox(box: CouponBox): number {
@@ -164,15 +178,29 @@ export function sha256Hex(buffer: Buffer): string {
   return createHash("sha256").update(buffer).digest("hex");
 }
 
-export function assertBaseMatchesApproved(meal: "LUNCH" | "SNACKS", base: Buffer): void {
-  const layout = layoutForMeal(meal);
-  const hash = sha256Hex(base);
+export function assertBaseMatchesApproved(input: {
+  meal: "LUNCH" | "SNACKS";
+  zone: FoodZone;
+  base: Buffer;
+}): void {
+  const layout = layoutForMealAndZone(input.meal, input.zone);
+  const hash = sha256Hex(input.base);
   if (hash !== layout.expectedBaseSha256) {
     throw new Error(
-      `Approved ${meal} base checksum mismatch (got ${hash}, expected ${layout.expectedBaseSha256})`
+      `Approved ${input.meal} ${input.zone} base checksum mismatch (got ${hash}, expected ${layout.expectedBaseSha256})`
     );
   }
 }
 
-/** @deprecated Typename kept for text layout; use CouponTextRegion. */
-export type CouponArtworkLayout = CouponMealLayout;
+export function listApprovedArtworkVariants(): Array<{
+  meal: "LUNCH" | "SNACKS";
+  zone: FoodZone;
+  path: string;
+}> {
+  return [
+    { meal: "LUNCH", zone: "ZONE_1", path: ZONE_LUNCH_ARTWORK_PATHS.ZONE_1 },
+    { meal: "LUNCH", zone: "ZONE_2", path: ZONE_LUNCH_ARTWORK_PATHS.ZONE_2 },
+    { meal: "SNACKS", zone: "ZONE_1", path: ZONE_REFRESHMENT_ARTWORK_PATHS.ZONE_1 },
+    { meal: "SNACKS", zone: "ZONE_2", path: ZONE_REFRESHMENT_ARTWORK_PATHS.ZONE_2 },
+  ];
+}
