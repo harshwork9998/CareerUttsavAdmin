@@ -17,6 +17,7 @@ function harness() {
       deliveryStatus: string;
       dispatchKind: string | null;
       sendClaimedAt: Date | null;
+      revokedAt: Date | null;
       messageId: string | null;
     }
   >();
@@ -27,6 +28,7 @@ function harness() {
     deliveryStatus: "NOT_SENT",
     dispatchKind: null,
     sendClaimedAt: null,
+    revokedAt: null,
     messageId: null,
   });
   rows.set("snacks", {
@@ -36,6 +38,7 @@ function harness() {
     deliveryStatus: "NOT_SENT",
     dispatchKind: null,
     sendClaimedAt: null,
+    revokedAt: null,
     messageId: null,
   });
   let recipientsIssued = 0;
@@ -217,6 +220,36 @@ describe("coupon WhatsApp dispatch", () => {
     expect(retry.results[0]?.meals.find((meal) => meal.meal === "snacks")?.action).toBe("sent");
     expect(retry.results[0]?.meals.find((meal) => meal.meal === "snacks")?.dispatchKind).toBe("retry");
     expect(state.rows.get("snacks")?.token).toBe(SNACKS_TOKEN);
+  });
+
+  it("does not send, resend, or retry a revoked meal", async () => {
+    const state = harness();
+    const revokedAt = new Date("2026-01-01T00:00:00.000Z");
+    state.rows.get("snacks")!.revokedAt = revokedAt;
+    state.rows.get("snacks")!.deliveryStatus = "FAILED";
+    const sent = await dispatchCouponMessages([target], "send", "evt-001", state.deps);
+    expect(sent.results[0]?.meals.find((meal) => meal.meal === "lunch")?.action).toBe("sent");
+    expect(sent.results[0]?.meals.find((meal) => meal.meal === "snacks")).toMatchObject({
+      action: "skipped",
+      reason: "Coupon revoked",
+    });
+    expect(state.rendered).toEqual([LUNCH_TOKEN]);
+    expect(state.sent.map((message) => message.couponType)).toEqual(["lunch"]);
+    expect(state.rows.get("snacks")?.deliveryStatus).toBe("FAILED");
+    expect(state.rows.get("snacks")?.token).toBe(SNACKS_TOKEN);
+    expect(state.rows.get("snacks")?.revokedAt).toBe(revokedAt);
+
+    state.rows.get("lunch")!.deliveryStatus = "ACCEPTED";
+    state.rows.get("snacks")!.deliveryStatus = "ACCEPTED";
+    state.rendered.length = 0;
+    state.sent.length = 0;
+    const resent = await dispatchCouponMessages([target], "resend", "evt-001", state.deps);
+    expect(resent.results[0]?.meals.find((meal) => meal.meal === "lunch")?.action).toBe("sent");
+    expect(resent.results[0]?.meals.find((meal) => meal.meal === "snacks")?.reason).toBe(
+      "Coupon revoked"
+    );
+    expect(state.rendered).toEqual([LUNCH_TOKEN]);
+    expect(state.sent.map((message) => message.couponType)).toEqual(["lunch"]);
   });
 
   it("resends the original token without a new entitlement", async () => {

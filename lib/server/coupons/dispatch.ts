@@ -33,6 +33,7 @@ type MealRow = {
   deliveryStatus: string;
   dispatchKind: string | null;
   sendClaimedAt: Date | null;
+  revokedAt: Date | null;
 };
 
 type RecipientRow = {
@@ -111,6 +112,7 @@ const prismaDeps: CouponDispatchDeps = {
         deliveryStatus: coupon.deliveryStatus,
         dispatchKind: coupon.dispatchKind,
         sendClaimedAt: coupon.sendClaimedAt,
+        revokedAt: coupon.revokedAt,
       })),
     };
   },
@@ -228,6 +230,16 @@ export async function dispatchCouponMessages(
           status: "FAILED",
           dispatchKind: null,
           reason: "Coupon pair is incomplete",
+        });
+        continue;
+      }
+      if (row.revokedAt) {
+        meals.push({
+          meal: couponType,
+          action: "skipped",
+          status: row.deliveryStatus,
+          dispatchKind: null,
+          reason: "Coupon revoked",
         });
         continue;
       }

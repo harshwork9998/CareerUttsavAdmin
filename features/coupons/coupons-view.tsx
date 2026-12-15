@@ -28,6 +28,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { couponDispatchNotice, parseCouponApiBody } from "@/lib/coupons/coupon-api-body";
 import type { FoodZone, FoodZoneFilter } from "@/lib/coupons/food-zone";
 import type { RepresentativeCouponRow, UniversityCouponCard } from "@/lib/coupons/representatives";
 import {
@@ -110,12 +111,10 @@ function UniversityCard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mode, targets }),
       });
-      const body = (await response.json()) as { error?: string; results?: { meals: { meal: string; action: string; status: string }[] }[] };
-      if (!response.ok) throw new Error(body.error ?? "Could not send coupons");
-      const lines = (body.results ?? []).flatMap((result) =>
-        result.meals.map((meal) => `${meal.meal}: ${meal.action} (${meal.status})`)
-      );
-      setNotice(lines.join("\n") || "Nothing was sent.");
+      const body = parseCouponApiBody(await response.text());
+      if (!response.ok || body.error) throw new Error(body.error ?? "Could not send coupons");
+      const lines = (body.results ?? []).flatMap((result) => couponDispatchNotice(result.meals));
+      setNotice(lines.filter(Boolean).join("\n") || "Nothing was sent.");
       onChanged();
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not send coupons");
@@ -409,15 +408,10 @@ export function CouponsView() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mode, targets }),
       });
-      const body = (await response.json()) as {
-        error?: string;
-        results?: { meals: { meal: string; action: string; status: string }[] }[];
-      };
-      if (!response.ok) throw new Error(body.error ?? "Could not send coupons");
-      const lines = (body.results ?? []).flatMap((result) =>
-        result.meals.map((meal) => `${meal.meal}: ${meal.action} (${meal.status})`)
-      );
-      setEmployeeNotice(lines.join("\n") || "Nothing was sent.");
+      const body = parseCouponApiBody(await response.text());
+      if (!response.ok || body.error) throw new Error(body.error ?? "Could not send coupons");
+      const lines = (body.results ?? []).flatMap((result) => couponDispatchNotice(result.meals));
+      setEmployeeNotice(lines.filter(Boolean).join("\n") || "Nothing was sent.");
       await queryClient.invalidateQueries({ queryKey: ["coupon-employees"] });
     } catch (error) {
       setEmployeeNotice(error instanceof Error ? error.message : "Could not send coupons");

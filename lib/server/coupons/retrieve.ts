@@ -77,15 +77,16 @@ export async function replyToFoodCouponKeyword(
     waId: string;
     meal: FoodCouponKeyword;
   },
-  deps: FoodCouponRetrieveDeps = prismaRetrieveDeps
+  deps: Partial<FoodCouponRetrieveDeps> = {}
 ): Promise<void> {
+  const resolved: FoodCouponRetrieveDeps = { ...prismaRetrieveDeps, ...deps };
   const mobileLast10 = phoneLast10FromWaId(input.waId);
-  const coupon = mobileLast10 ? await deps.findCoupon(mobileLast10, input.meal) : null;
+  const coupon = mobileLast10 ? await resolved.findCoupon(mobileLast10, input.meal) : null;
   if (!coupon) {
-    await deps.sendText(input.waId, NO_COUPON);
+    await resolved.sendText(input.waId, NO_COUPON);
     return;
   }
-  const png = await deps.render({
+  const png = await resolved.render({
     meal: coupon.mealType,
     foodZone: coupon.foodZone,
     recipientName: coupon.recipientName,
@@ -93,14 +94,14 @@ export async function replyToFoodCouponKeyword(
     institution: coupon.institution,
     token: coupon.token,
   });
-  const uploaded = await deps.upload(png, `${input.meal}-coupon.png`);
+  const uploaded = await resolved.upload(png, `${input.meal}-coupon.png`);
   if (!uploaded.ok) {
     console.error("[food-coupon] retrieval upload failed", {
       meal: input.meal,
       sender: maskWaId(input.waId),
     });
-    await deps.sendText(input.waId, "The food coupon could not be sent just now. Please try again.");
+    await resolved.sendText(input.waId, "The food coupon could not be sent just now. Please try again.");
     return;
   }
-  await deps.sendImage(input.waId, uploaded.mediaId);
+  await resolved.sendImage(input.waId, uploaded.mediaId);
 }

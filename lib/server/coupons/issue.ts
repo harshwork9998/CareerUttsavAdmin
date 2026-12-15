@@ -80,25 +80,33 @@ function newToken(): string {
   return randomBytes(32).toString("base64url");
 }
 
-async function supplementMissingMealCoupons(
-  recipientId: string,
-  coupons: StoredCoupon[]
-): Promise<void> {
-  const active = coupons.filter((row) => !row.revokedAt);
-  const hasLunch = active.some((row) => row.mealType === "LUNCH");
-  const hasSnacks = active.some((row) => row.mealType === "SNACKS");
-  const creates: Array<{ id: string; mealType: "LUNCH" | "SNACKS"; token: string }> = [];
-  if (!hasLunch) creates.push({ id: randomUUID(), mealType: "LUNCH", token: newToken() });
-  if (!hasSnacks) creates.push({ id: randomUUID(), mealType: "SNACKS", token: newToken() });
-  if (creates.length === 0) return;
-  await prisma.coupon.createMany({
-    data: creates.map((row) => ({
-      id: row.id,
-      recipientId,
-      mealType: row.mealType,
-      token: row.token,
-      deliveryStatus: "NOT_SENT",
-    })),
+async function supplementMissingMealCoupons(recipientId: string): Promise<void> {
+  await prisma.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM coupon_recipients WHERE id = ${recipientId} FOR UPDATE
+    `;
+    if (locked.length === 0) return;
+    const existing = await tx.coupon.findMany({
+      where: { recipientId },
+      select: { mealType: true },
+    });
+    const present = new Set(existing.map((row) => row.mealType));
+    for (const mealType of ["LUNCH", "SNACKS"] as const) {
+      if (present.has(mealType)) continue;
+      await tx.$executeRaw`
+        INSERT INTO coupons (
+          id, "recipientId", "mealType", token, "deliveryStatus", "issuedAt"
+        ) VALUES (
+          ${randomUUID()},
+          ${recipientId},
+          ${mealType}::"CouponMealType",
+          ${newToken()},
+          'NOT_SENT'::"CouponDeliveryStatus",
+          NOW()
+        )
+        ON CONFLICT ("recipientId", "mealType") DO NOTHING
+      `;
+    }
   });
 }
 
@@ -232,7 +240,7 @@ export async function issueCouponPairs(
     let existing = await store.findByMobile(eventId, mobileLast10);
     if (existing) {
       if (existing.coupons.filter((row) => !row.revokedAt).length < 2) {
-        await supplementMissingMealCoupons(existing.id, existing.coupons);
+        await supplementMissingMealCoupons(existing.id);
         const reloaded = await store.findByMobile(eventId, mobileLast10);
         if (!reloaded) throw new Error("Recipient could not be reloaded after supplementing coupons");
         existing = reloaded;
