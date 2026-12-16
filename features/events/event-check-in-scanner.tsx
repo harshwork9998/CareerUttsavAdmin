@@ -25,6 +25,7 @@ import { checkInRegistrationApi } from "@/lib/registrations-api-client";
 import type { RegistrationCheckInView } from "@/lib/server/registration-check-in-types";
 import { eventsService, registrationsService } from "@/services/api";
 import { cn, formatDateTimeKolkata, formatNumber } from "@/lib/utils";
+import { GateOperatorConsole } from "@/features/gate/gate-operator-console";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -175,7 +176,14 @@ function ResultCard({
   );
 }
 
-export function EventCheckInScanner({
+export function EventCheckInScanner(props: EventCheckInScannerProps) {
+  if (props.mode === "gate") {
+    return <GateOperatorConsole eventId={props.eventId} eventTitle={props.eventTitle} />;
+  }
+  return <AdminCheckInScanner {...props} />;
+}
+
+function AdminCheckInScanner({
   eventId,
   eventTitle,
   mode = "admin",

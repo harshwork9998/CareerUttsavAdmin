@@ -36,11 +36,14 @@ export function istClockParts(instant: Date): IstClock {
   return { hour, minute, second };
 }
 
-/** Morning: midnight until strictly before 13:00 IST. Blocked: 13:00–14:59:59. Afternoon: from 15:00. */
+/** First serving is before 12:30:00 IST. Second serving starts at 15:00:00 IST. */
 export function refreshmentEligibilityAt(instant: Date): RefreshmentEligibility {
-  const { hour } = istClockParts(instant);
-  if (hour < 13) return { kind: "morning" };
-  if (hour < 15) return { kind: "blocked_window" };
+  const clock = istClockParts(instant);
+  const secondOfDay = clock.hour * 3600 + clock.minute * 60 + clock.second;
+  const firstServingEnds = 12 * 3600 + 30 * 60;
+  const secondServingStarts = 15 * 3600;
+  if (secondOfDay < firstServingEnds) return { kind: "morning" };
+  if (secondOfDay < secondServingStarts) return { kind: "blocked_window" };
   return { kind: "afternoon" };
 }
 

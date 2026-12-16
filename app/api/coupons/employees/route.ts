@@ -6,6 +6,7 @@ import {
   listUniversityCouponCards,
   recipientMetaByMobile,
 } from "@/lib/server/coupons/directory";
+import { listEmployeeGroups } from "@/lib/server/coupons/employee-group-store";
 import { createCouponEmployee, listCouponEmployees } from "@/lib/server/coupons/employee-store";
 
 export const dynamic = "force-dynamic";
@@ -13,13 +14,16 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const auth = await requireAdminUser();
   if (auth instanceof NextResponse) return auth;
-  const search = new URL(request.url).searchParams.get("q") ?? "";
-  const [employees, everyone, issuanceByMobile, directory, recipientMeta] = await Promise.all([
-    listCouponEmployees(search),
+  const url = new URL(request.url);
+  const search = url.searchParams.get("q") ?? "";
+  const group = url.searchParams.get("group") ?? "all";
+  const [employees, everyone, issuanceByMobile, directory, recipientMeta, groups] = await Promise.all([
+    listCouponEmployees(search, undefined, group),
     listCouponEmployees(""),
     employeeIssuanceByMobile(),
     listUniversityCouponCards(),
     recipientMetaByMobile(),
+    listEmployeeGroups(),
   ]);
   const employeeCounts = new Map<string, number>();
   for (const employee of everyone) {
@@ -46,6 +50,7 @@ export async function GET(request: Request) {
           (representativeCounts.get(employee.mobileLast10) ?? 0) >
         1,
     })),
+    groups,
   });
 }
 
@@ -57,6 +62,7 @@ export async function POST(request: Request) {
     designation?: string;
     institution?: string;
     mobileNumber?: string;
+    groupId?: string | null;
   };
   const result = await createCouponEmployee(body);
   if (!result.ok) {

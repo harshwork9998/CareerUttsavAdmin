@@ -36,7 +36,10 @@ function store() {
       },
     ],
   ]);
-  const rows = new Map<string, { redeemedAt: Date; servingSlot: string }>();
+  const rows = new Map<
+    string,
+    { redeemedAt: Date; servingSlot: string; idempotencyKey: string | null; unlimitedRepeat: boolean }
+  >();
   let inserts = 0;
   const waiting: Array<() => void> = [];
   let holdInserts = false;
@@ -45,7 +48,9 @@ function store() {
       return coupons.get(token) ?? null;
     },
     async insertRedemption(input) {
-      const key = `${input.couponId}:${input.redemptionDate}:${input.servingSlot}`;
+      const key = input.unlimitedRepeat
+        ? `${input.couponId}:${input.redemptionDate}:${input.servingSlot}:${input.idempotencyKey ?? inserts + 1}`
+        : `${input.couponId}:${input.redemptionDate}:${input.servingSlot}`;
       if (holdInserts) {
         await new Promise<void>((resolve) => {
           waiting.push(resolve);
@@ -53,8 +58,19 @@ function store() {
         });
       }
       inserts += 1;
-      if (rows.has(key)) return { conflict: true };
-      rows.set(key, { redeemedAt: input.redeemedAt, servingSlot: input.servingSlot });
+      if (
+        input.idempotencyKey &&
+        [...rows.values()].some((row) => row.idempotencyKey === input.idempotencyKey)
+      ) {
+        return { conflict: true };
+      }
+      if (!input.unlimitedRepeat && rows.has(key)) return { conflict: true };
+      rows.set(key, {
+        redeemedAt: input.redeemedAt,
+        servingSlot: input.servingSlot,
+        idempotencyKey: input.idempotencyKey ?? null,
+        unlimitedRepeat: Boolean(input.unlimitedRepeat),
+      });
       return { ok: true };
     },
     async listRedemptionsForDate(couponId, redemptionDate) {
@@ -64,6 +80,8 @@ function store() {
         .map(([, value]) => ({
           servingSlot: value.servingSlot as (typeof COUPON_REDEMPTION_SERVING_SLOT)[keyof typeof COUPON_REDEMPTION_SERVING_SLOT],
           redeemedAt: value.redeemedAt,
+          idempotencyKey: value.idempotencyKey,
+          unlimitedRepeat: value.unlimitedRepeat,
         }));
     },
   };
@@ -257,5 +275,79 @@ describe("food coupon redemption", () => {
     expect(
       (await redeemFoodCoupon({ qrPayload: "reg-student-1", operatorId: "op-1", now }, redemptionStore, OPERATOR_ZONE)).outcome
     ).toBe("registration_qr");
+  });
+
+  it("lets a current Organizer redeem lunch again after the cooldown with a new scan id", async () => {
+    const state = store();
+    const coupon = {
+      id: "coupon-lunch",
+      mealType: "LUNCH" as const,
+      recipientName: "Asha Rao",
+      designation: "Volunteer",
+      institution: "River College",
+      recipientZone: OPERATOR_ZONE,
+      sourceKind: "employee",
+      liveEmployeeDesignation: " Organizer ",
+    };
+    state.redemptionStore.findByToken = async () => coupon;
+    const firstAt = new Date("2026-12-19T04:00:00.000Z");
+    const secondAt = new Date(firstAt.getTime() + 20_000);
+    const first = await redeemFoodCoupon(
+      { qrPayload: foodCouponQrPayload(LUNCH_TOKEN), operatorId: "op-1", now: firstAt, idempotencyKey: "scan-1" },
+      state.redemptionStore,
+      OPERATOR_ZONE
+    );
+    const retry = await redeemFoodCoupon(
+      { qrPayload: foodCouponQrPayload(LUNCH_TOKEN), operatorId: "op-1", now: secondAt, idempotencyKey: "scan-1" },
+      state.redemptionStore,
+      OPERATOR_ZONE
+    );
+    const tooSoon = await redeemFoodCoupon(
+      { qrPayload: foodCouponQrPayload(LUNCH_TOKEN), operatorId: "op-1", now: new Date(firstAt.getTime() + 5_000), idempotencyKey: "scan-2" },
+      state.redemptionStore,
+      OPERATOR_ZONE
+    );
+    const second = await redeemFoodCoupon(
+      { qrPayload: foodCouponQrPayload(LUNCH_TOKEN), operatorId: "op-1", now: secondAt, idempotencyKey: "scan-2" },
+      state.redemptionStore,
+      OPERATOR_ZONE
+    );
+    expect(first.outcome).toBe("redeemed");
+    expect(retry.outcome).toBe("redeemed");
+    expect(tooSoon.outcome).toBe("organizer_cooldown");
+    expect(second.outcome).toBe("redeemed");
+    expect(state.rows.size).toBe(2);
+  });
+
+  it("counts earlier Organizer redemptions after the designation is no longer Organizer", async () => {
+    const state = store();
+    const organizer = {
+      id: "coupon-lunch",
+      mealType: "LUNCH" as const,
+      recipientName: "Asha Rao",
+      designation: "Organizer",
+      institution: "River College",
+      recipientZone: OPERATOR_ZONE,
+      sourceKind: "employee",
+      liveEmployeeDesignation: "Organizer",
+    };
+    state.redemptionStore.findByToken = async () => organizer;
+    const now = new Date("2026-12-19T04:00:00.000Z");
+    await redeemFoodCoupon(
+      { qrPayload: foodCouponQrPayload(LUNCH_TOKEN), operatorId: "op-1", now, idempotencyKey: "once" },
+      state.redemptionStore,
+      OPERATOR_ZONE
+    );
+    state.redemptionStore.findByToken = async () => ({
+      ...organizer,
+      liveEmployeeDesignation: "Volunteer",
+    });
+    const after = await redeemFoodCoupon(
+      { qrPayload: foodCouponQrPayload(LUNCH_TOKEN), operatorId: "op-1", now: new Date(now.getTime() + 30_000), idempotencyKey: "later" },
+      state.redemptionStore,
+      OPERATOR_ZONE
+    );
+    expect(after.outcome).toBe("already_redeemed");
+    expect(state.rows.size).toBe(1);
   });
 });

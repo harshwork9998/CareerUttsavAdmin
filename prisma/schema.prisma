@@ -935,6 +935,20 @@ model WhatsAppSuppression {
 
 // ─── Food coupons (one lunch + one snacks coupon per mobile) ────────────────
 
+model CouponEmployeeGroup {
+  id             String   @id
+  eventId        String
+  name           String
+  normalizedName String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  employees      CouponEmployee[]
+
+  @@unique([eventId, normalizedName])
+  @@index([eventId])
+  @@map("coupon_employee_groups")
+}
+
 model CouponEmployee {
   id           String    @id
   eventId      String
@@ -943,12 +957,15 @@ model CouponEmployee {
   institution  String
   mobileNumber String
   mobileLast10 String
+  groupId      String?
+  group        CouponEmployeeGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
   deletedAt    DateTime?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
   @@index([eventId])
   @@index([eventId, mobileLast10])
+  @@index([groupId])
   @@map("coupon_employees")
 }
 
@@ -1024,8 +1041,12 @@ model CouponRedemption {
   operatorId               String?
   operator                 AdminUser?                  @relation(fields: [operatorId], references: [id], onDelete: SetNull)
   redeemedAtOperatorZone   FoodZone?
+  /// True only for an intentional extra serving by a current Organizer employee.
+  unlimitedRepeat          Boolean  @default(false)
+  /// Stable id for one scanner action. Retries reuse the same redemption row.
+  idempotencyKey           String?  @unique
 
-  @@unique([couponId, redeemedOn, servingSlot])
+  @@index([couponId, redeemedOn, servingSlot])
   @@index([redeemedOn])
   @@map("coupon_redemptions")
 }

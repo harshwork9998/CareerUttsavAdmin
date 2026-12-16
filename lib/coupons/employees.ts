@@ -154,3 +154,16 @@ export function employeeImportTemplateBuffer(): Buffer {
   XLSX.utils.book_append_sheet(workbook, sheet, "Employees");
   return XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer;
 }
+
+export function employeeExportBuffer(
+  rows: Array<{ name: string; designation: string; institution: string; mobileNumber: string }>
+): Buffer {
+  const workbook = XLSX.utils.book_new();
+  const sheet = XLSX.utils.aoa_to_sheet([
+    ["Name", "Designation", "Institution", "Mobile Number"],
+    ...rows.map((row) => [row.name, row.designation, row.institution, row.mobileNumber]),
+  ]);
+  sheet["!cols"] = [{ wch: 28 }, { wch: 24 }, { wch: 36 }, { wch: 18 }];
+  XLSX.utils.book_append_sheet(workbook, sheet, "Employees");
+  return XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer;
+}

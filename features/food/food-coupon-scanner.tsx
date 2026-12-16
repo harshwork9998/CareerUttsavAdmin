@@ -33,6 +33,7 @@ type RedeemResponse = {
   redemptionDate?: string;
   message?: string;
   recipientZone?: FoodZone;
+  unlimited?: boolean;
 };
 
 const SCANNER_ID = "food-coupon-scanner";
@@ -43,6 +44,11 @@ export function FoodCouponScanner() {
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const processingRef = useRef(false);
   const heldRef = useRef<string | null>(null);
+  const rearmRef = useRef(false);
+  const gapRef = useRef(false);
+  const actionKeyRef = useRef<string | null>(null);
+  const lastPayloadRef = useRef<string | null>(null);
+  const retryRef = useRef(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [result, setResult] = useState<RedeemResponse | { outcome: "network" } | null>(null);
 
@@ -73,14 +79,24 @@ export function FoodCouponScanner() {
   const processPayload = useCallback(async (raw: string) => {
     const payload = raw.trim();
     if (!payload || processingRef.current) return;
-    if (shouldIgnoreHeldQrPayload(heldRef.current, payload)) return;
+    const sameCode = shouldIgnoreHeldQrPayload(heldRef.current, payload);
+    if (sameCode && !(rearmRef.current && gapRef.current)) return;
     processingRef.current = true;
+    const nextKey =
+      retryRef.current && lastPayloadRef.current === payload && actionKeyRef.current
+        ? actionKeyRef.current
+        : crypto.randomUUID();
+    retryRef.current = false;
+    actionKeyRef.current = nextKey;
+    lastPayloadRef.current = payload;
     heldRef.current = payload;
+    rearmRef.current = false;
+    gapRef.current = false;
     try {
       const response = await fetch("/api/coupons/redeem", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ qrPayload: payload }),
+        body: JSON.stringify({ qrPayload: payload, idempotencyKey: nextKey }),
       });
       if (response.status === 401 || response.status === 403) {
         setResult({ outcome: "invalid", recipientName: "unauthorized" });
@@ -88,6 +104,7 @@ export function FoodCouponScanner() {
       }
       if (!response.ok && response.status >= 500) {
         heldRef.current = null;
+        retryRef.current = true;
         setResult({ outcome: "network" });
         return;
       }
@@ -95,6 +112,7 @@ export function FoodCouponScanner() {
       setResult(body);
     } catch {
       heldRef.current = null;
+      retryRef.current = true;
       setResult({ outcome: "network" });
     } finally {
       processingRef.current = false;
@@ -116,10 +134,14 @@ export function FoodCouponScanner() {
       void processPayload(decoded);
     };
     try {
-      await scanner.start({ facingMode: "environment" }, config, onScan, () => {});
+      await scanner.start({ facingMode: "environment" }, config, onScan, () => {
+        if (rearmRef.current) gapRef.current = true;
+      });
     } catch {
       try {
-        await scanner.start({ facingMode: "user" }, config, onScan, () => {});
+        await scanner.start({ facingMode: "user" }, config, onScan, () => {
+          if (rearmRef.current) gapRef.current = true;
+        });
       } catch {
         setCameraError("The camera could not be started. Allow camera access and try again.");
         await stopScanner();
@@ -183,11 +205,14 @@ export function FoodCouponScanner() {
           className="w-full"
           size="lg"
           onClick={() => {
-            heldRef.current = null;
+            rearmRef.current = true;
+            gapRef.current = false;
+            actionKeyRef.current = null;
+            retryRef.current = false;
             setResult(null);
           }}
         >
-          Scan next coupon
+          {result && "unlimited" in result && result.unlimited ? "Scan another serving" : "Scan next coupon"}
         </Button>
       </div>
     </div>
@@ -245,7 +270,7 @@ function ResultPanel({
           <p className="mt-2 text-sm">{result.message}</p>
         ) : null}
         {result.outcome === "refreshment_blocked_hours" ? (
-          <p className="mt-2 text-sm">Refreshment is not served between 1:00 PM and 3:00 PM IST.</p>
+          <p className="mt-2 text-sm">Refreshment is not served from 12:30 PM until 3:00 PM IST.</p>
         ) : null}
         {(result.outcome === "invalid" || result.outcome === "unknown") && (
           <p className="mt-2 text-sm">
@@ -267,12 +292,27 @@ function ResultPanel({
     );
   }
 
+  if (result.outcome === "organizer_cooldown") {
+    return (
+      <div className="rounded-2xl border-4 border-amber-700 bg-amber-500 p-5 text-center text-amber-950">
+        <p className="text-2xl font-bold">Wait before another serving</p>
+        <p className="mt-2 text-sm">
+          {result.message ?? "This coupon was just redeemed. Start a new scan before serving again."}
+        </p>
+        {result.recipientName ? <p className="mt-3 text-xl font-semibold">{result.recipientName}</p> : null}
+      </div>
+    );
+  }
+
   return (
     <div className="rounded-2xl border-4 border-emerald-700 bg-emerald-600 p-5 text-center text-white">
       <CheckCircle2 className="mx-auto mb-2 h-10 w-10" aria-hidden />
       <p className="text-2xl font-bold">{foodScannerSuccessHeadline(result, success)}</p>
       <p className="mt-2 text-2xl font-black tracking-wide">{foodScannerServingTitle(serving, meal)}</p>
       <p className="mt-3 text-xl font-semibold">{result.recipientName}</p>
+      {result.unlimited ? (
+        <p className="mt-2 text-sm font-semibold uppercase tracking-wide">Unlimited</p>
+      ) : null}
       {result.designation ? <p className="text-base">{result.designation}</p> : null}
       <p className="text-base">{result.institution}</p>
       {result.redemptionDate ? (

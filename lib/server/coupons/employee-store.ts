@@ -8,6 +8,7 @@ import {
   type ValidEmployee,
 } from "@/lib/coupons/employees";
 import { CURRENT_EVENT_ID } from "@/lib/current-events";
+import { assertEmployeeGroup } from "@/lib/server/coupons/employee-group-store";
 import { prisma } from "@/lib/server/prisma";
 
 export type CouponEmployeeRecord = {
@@ -18,6 +19,8 @@ export type CouponEmployeeRecord = {
   institution: string;
   mobileNumber: string;
   mobileLast10: string;
+  groupId: string | null;
+  groupName: string | null;
 };
 
 function toRecord(row: {
@@ -28,21 +31,35 @@ function toRecord(row: {
   institution: string;
   mobileNumber: string;
   mobileLast10: string;
+  groupId?: string | null;
+  group?: { name: string } | null;
 }): CouponEmployeeRecord {
-  return row;
+  return {
+    id: row.id,
+    eventId: row.eventId,
+    name: row.name,
+    designation: row.designation,
+    institution: row.institution,
+    mobileNumber: row.mobileNumber,
+    mobileLast10: row.mobileLast10,
+    groupId: row.groupId ?? null,
+    groupName: row.group?.name ?? null,
+  };
 }
 
 const activeEmployeeWhere = { deletedAt: null } as const;
 
 export async function listCouponEmployees(
   search = "",
-  eventId = CURRENT_EVENT_ID
+  eventId = CURRENT_EVENT_ID,
+  group: "all" | "ungrouped" | string = "all"
 ): Promise<CouponEmployeeRecord[]> {
   const query = search.trim();
   const rows = await prisma.couponEmployee.findMany({
     where: {
       eventId,
       ...activeEmployeeWhere,
+      ...(group === "ungrouped" ? { groupId: null } : group === "all" ? {} : { groupId: group }),
       ...(query
         ? {
             OR: [
@@ -55,32 +72,42 @@ export async function listCouponEmployees(
           }
         : {}),
     },
+    include: { group: { select: { name: true } } },
     orderBy: [{ institution: "asc" }, { name: "asc" }],
   });
   return rows.map(toRecord);
 }
 
 export async function createCouponEmployee(
-  input: Parameters<typeof validateEmployeeInput>[0],
+  input: Parameters<typeof validateEmployeeInput>[0] & { groupId?: string | null },
   eventId = CURRENT_EVENT_ID
 ): Promise<{ ok: true; employee: CouponEmployeeRecord } | { ok: false; status: number; error: string }> {
   const validated = validateEmployeeInput(input);
   if (!validated.ok) return { ok: false, status: 400, error: validated.error };
-  return insertEmployee(validated.value, eventId);
+  const group = await assertEmployeeGroup(input.groupId, eventId);
+  if (!group.ok) return group;
+  return insertEmployee(validated.value, eventId, group.groupId);
+}
+
+function duplicateEmployeeMessage(name: string, groupName: string | null): string {
+  const place = groupName ? ` in ${groupName}` : " (Ungrouped)";
+  return `Mobile number already belongs to ${name}${place}. Existing employee details were not changed.`;
 }
 
 async function insertEmployee(
   value: ValidEmployee,
-  eventId: string
+  eventId: string,
+  groupId: string | null = null
 ): Promise<{ ok: true; employee: CouponEmployeeRecord } | { ok: false; status: number; error: string }> {
   const taken = await prisma.couponEmployee.findFirst({
     where: { eventId, mobileLast10: value.mobileLast10, ...activeEmployeeWhere },
+    include: { group: { select: { name: true } } },
   });
   if (taken) {
     return {
       ok: false,
       status: 409,
-      error: "An employee with this mobile number already exists. Their details were not changed.",
+      error: duplicateEmployeeMessage(taken.name, taken.group?.name ?? null),
     };
   }
   try {
@@ -93,15 +120,23 @@ async function insertEmployee(
         institution: value.institution,
         mobileNumber: value.mobileNumber,
         mobileLast10: value.mobileLast10,
+        groupId,
       },
+      include: { group: { select: { name: true } } },
     });
     return { ok: true, employee: toRecord(row) };
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      const winner = await prisma.couponEmployee.findFirst({
+        where: { eventId, mobileLast10: value.mobileLast10, ...activeEmployeeWhere },
+        include: { group: { select: { name: true } } },
+      });
       return {
         ok: false,
         status: 409,
-        error: "An employee with this mobile number already exists. Their details were not changed.",
+        error: winner
+          ? duplicateEmployeeMessage(winner.name, winner.group?.name ?? null)
+          : "An employee with this mobile number already exists. Their details were not changed.",
       };
     }
     throw error;
@@ -138,15 +173,19 @@ export async function updateCouponEmployee(
       };
     }
   }
-  const row = await prisma.couponEmployee.update({
-    where: { id },
-    data: {
-      name: validated.value.name,
-      designation: validated.value.designation,
-      institution: validated.value.institution,
-      mobileNumber: validated.value.mobileNumber,
-      mobileLast10: validated.value.mobileLast10,
-    },
+  const row = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM coupon_employees WHERE id = ${id} AND "deletedAt" IS NULL FOR UPDATE`;
+    return tx.couponEmployee.update({
+      where: { id },
+      data: {
+        name: validated.value.name,
+        designation: validated.value.designation,
+        institution: validated.value.institution,
+        mobileNumber: validated.value.mobileNumber,
+        mobileLast10: validated.value.mobileLast10,
+      },
+      include: { group: { select: { name: true } } },
+    });
   });
   return { ok: true, employee: toRecord(row) };
 }
@@ -236,23 +275,31 @@ export async function softDeleteCouponEmployees(
 
 export async function importCouponEmployees(
   buffer: Buffer,
-  eventId = CURRENT_EVENT_ID
+  eventId = CURRENT_EVENT_ID,
+  groupId: string | null = null
 ): Promise<{ saved: CouponEmployeeRecord[]; rejected: ImportRejection[] }> {
+  if (groupId) {
+    const group = await assertEmployeeGroup(groupId, eventId);
+    if (!group.ok) {
+      return { saved: [], rejected: [{ row: 1, reason: group.error }] };
+    }
+  }
   const parsed = parseEmployeeSpreadsheet(buffer);
   const saved: CouponEmployeeRecord[] = [];
   const rejected = [...parsed.rejected];
   for (const item of parsed.accepted) {
     const existing = await prisma.couponEmployee.findFirst({
       where: { eventId, mobileLast10: item.value.mobileLast10, ...activeEmployeeWhere },
+      include: { group: { select: { name: true } } },
     });
     if (existing) {
       rejected.push({
         row: item.row,
-        reason: `Mobile number already belongs to ${existing.name}. Existing employee details were not changed.`,
+        reason: duplicateEmployeeMessage(existing.name, existing.group?.name ?? null),
       });
       continue;
     }
-    const created = await insertEmployee(item.value, eventId);
+    const created = await insertEmployee(item.value, eventId, groupId);
     if (!created.ok) {
       rejected.push({ row: item.row, reason: created.error });
       continue;

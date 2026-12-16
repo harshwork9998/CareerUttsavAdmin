@@ -21,7 +21,12 @@ export async function POST(request: Request) {
     );
   }
   const buffer = Buffer.from(await file.arrayBuffer());
-  const result = await importCouponEmployees(buffer);
+  const groupId = form.get("groupId");
+  const result = await importCouponEmployees(
+    buffer,
+    undefined,
+    typeof groupId === "string" && groupId.trim() ? groupId.trim() : null
+  );
   return NextResponse.json({
     savedCount: result.saved.length,
     saved: result.saved,

@@ -340,46 +340,62 @@ function EventRepresentatives({
       <p className="text-xs" style={{ color: INK.muted }}>
         {rows.filter((row) => row.name.trim()).length} / {allocation} representatives
       </p>
-      <div className="mt-3 space-y-3">
+      <div className="mt-3 space-y-2">
         {rows.map((row, index) => (
-          <div key={index} className="grid gap-2 sm:grid-cols-2">
-            <Input
-              className="h-9 text-sm"
-              placeholder="Name"
-              value={row.name}
-              onChange={(event) => patch(index, { name: event.target.value })}
-            />
-            <Select
-              value={row.designation || undefined}
-              onValueChange={(value) => patch(index, { designation: value })}
-            >
-              <SelectTrigger className="h-9 text-sm">
-                <SelectValue placeholder="Role" />
-              </SelectTrigger>
-              <SelectContent>
-                {REPRESENTATIVE_ROLE_OPTIONS.map((role) => (
-                  <SelectItem key={role} value={role}>
-                    {role}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Input
-              className="h-9 text-sm sm:col-span-2"
-              placeholder="10-digit mobile number"
-              value={row.phone}
-              onChange={(event) =>
-                patch(index, { phone: constrainIndianMobileTyping(event.target.value) })
-              }
-            />
+          <div key={index} className="flex flex-wrap items-end gap-2">
+            <span className="w-5 pb-2 text-center text-xs font-semibold tabular-nums" style={{ color: INK.muted }}>
+              {index + 1}
+            </span>
+            <label className="min-w-[9rem] flex-1 text-[11px] font-medium" style={{ color: INK.muted }}>
+              Name
+              <Input
+                className="mt-1 h-9 text-sm"
+                aria-label={`Representative ${index + 1} name`}
+                placeholder="Name"
+                value={row.name}
+                onChange={(event) => patch(index, { name: event.target.value })}
+              />
+            </label>
+            <label className="min-w-[13rem] flex-[1.4] text-[11px] font-medium" style={{ color: INK.muted }}>
+              Designation
+              <Select
+                value={row.designation || undefined}
+                onValueChange={(value) => patch(index, { designation: value })}
+              >
+                <SelectTrigger className="mt-1 h-9 w-full text-sm" aria-label={`Representative ${index + 1} designation`}>
+                  <SelectValue placeholder="Role" />
+                </SelectTrigger>
+                <SelectContent>
+                  {REPRESENTATIVE_ROLE_OPTIONS.map((role) => (
+                    <SelectItem key={role} value={role}>
+                      {role}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </label>
+            <label className="min-w-[9rem] flex-1 text-[11px] font-medium" style={{ color: INK.muted }}>
+              Mobile
+              <Input
+                className="mt-1 h-9 text-sm"
+                aria-label={`Representative ${index + 1} mobile`}
+                inputMode="tel"
+                placeholder="10-digit mobile"
+                value={row.phone}
+                onChange={(event) =>
+                  patch(index, { phone: constrainIndianMobileTyping(event.target.value) })
+                }
+              />
+            </label>
             <Button
               type="button"
               variant="outline"
-              size="sm"
-              className="sm:col-span-2"
+              size="icon"
+              className="h-9 w-9 shrink-0"
+              aria-label={`Remove representative ${index + 1}`}
               onClick={() => setRows((current) => current.filter((_, rowIndex) => rowIndex !== index))}
             >
-              Remove
+              ×
             </Button>
           </div>
         ))}

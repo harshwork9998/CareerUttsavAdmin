@@ -4,6 +4,7 @@ import { Prisma, type CouponRedemptionServingSlot as PrismaServingSlot } from "@
 import type { FoodZone } from "@/lib/coupons/food-zone";
 import { wrongZoneMessage } from "@/lib/coupons/food-zone";
 import { isFoodCouponQrPayload, FOOD_COUPON_QR_PREFIX } from "@/lib/coupons/food-coupon";
+import { isOrganizerDesignation, planSlotRedemption } from "@/lib/coupons/organizer-redemption";
 import {
   COUPON_REDEMPTION_SERVING_SLOT,
   type CouponRedemptionServingSlot,
@@ -36,6 +37,19 @@ export type FoodRedemptionResult =
       institution: string;
       redeemedAt: string;
       redemptionDate: string;
+      unlimited?: boolean;
+    }
+  | {
+      outcome: "organizer_cooldown";
+      meal: FoodRedemptionMeal;
+      serving: FoodRedemptionServing;
+      recipientName: string;
+      designation: string | null;
+      institution: string;
+      redeemedAt: string;
+      redemptionDate: string;
+      unlimited: true;
+      message: string;
     }
   | { outcome: "invalid" | "registration_qr" | "unknown" | "refreshment_blocked_hours" }
   | { outcome: "wrong_zone"; recipientZone: FoodZone; message: string }
@@ -48,6 +62,8 @@ type CouponMatch = {
   designation: string | null;
   institution: string;
   recipientZone: FoodZone;
+  sourceKind?: string;
+  liveEmployeeDesignation?: string | null;
 };
 
 export type FoodRedemptionStore = {
@@ -59,11 +75,20 @@ export type FoodRedemptionStore = {
     operatorId: string;
     servingSlot: CouponRedemptionServingSlot;
     operatorZone: FoodZone;
+    unlimitedRepeat?: boolean;
+    idempotencyKey?: string | null;
   }) => Promise<{ ok: true } | { conflict: true }>;
   listRedemptionsForDate: (
     couponId: string,
     redemptionDate: string
-  ) => Promise<Array<{ servingSlot: CouponRedemptionServingSlot; redeemedAt: Date }>>;
+  ) => Promise<
+    Array<{
+      servingSlot: CouponRedemptionServingSlot;
+      redeemedAt: Date;
+      idempotencyKey?: string | null;
+      unlimitedRepeat?: boolean;
+    }>
+  >;
 };
 
 export function parseFoodCouponScan(payload: string): { token: string } | { outcome: "invalid" | "registration_qr" } {
@@ -79,17 +104,6 @@ export function parseFoodCouponScan(payload: string): { token: string } | { outc
   const token = trimmed.slice(FOOD_COUPON_QR_PREFIX.length);
   if (!/^[A-Za-z0-9_-]{16,}$/.test(token)) return { outcome: "invalid" };
   return { token };
-}
-
-function servingForSlot(slot: CouponRedemptionServingSlot): FoodRedemptionServing {
-  switch (slot) {
-    case COUPON_REDEMPTION_SERVING_SLOT.REFRESHMENT_MORNING:
-      return "REFRESHMENT_FIRST";
-    case COUPON_REDEMPTION_SERVING_SLOT.REFRESHMENT_AFTERNOON:
-      return "REFRESHMENT_SECOND";
-    default:
-      return "LUNCH";
-  }
 }
 
 function slotForMeal(meal: FoodRedemptionMeal, servingSlot: CouponRedemptionServingSlot): FoodRedemptionServing {
@@ -135,13 +149,15 @@ export function createPrismaRedemptionStore(tx: PrismaTransactionClient): FoodRe
         },
       });
       if (!peek) return null;
+      let liveDesignation: string | null = null;
       if (peek.recipient.sourceKind === "employee" && peek.recipient.sourceEmployeeId) {
-        const activeEmployee = await tx.$queryRaw<Array<{ id: string }>>`
-          SELECT id FROM coupon_employees
+        const activeEmployee = await tx.$queryRaw<Array<{ id: string; designation: string }>>`
+          SELECT id, designation FROM coupon_employees
           WHERE id = ${peek.recipient.sourceEmployeeId} AND "deletedAt" IS NULL
           FOR UPDATE
         `;
         if (!activeEmployee[0]) return null;
+        liveDesignation = activeEmployee[0].designation;
       }
       const rows = await tx.$queryRaw<LockedCouponRow[]>`
         SELECT c.id,
@@ -167,6 +183,8 @@ export function createPrismaRedemptionStore(tx: PrismaTransactionClient): FoodRe
         designation: coupon.designation,
         institution: coupon.institution,
         recipientZone: coupon.foodZone as FoodZone,
+        sourceKind: coupon.sourceKind,
+        liveEmployeeDesignation: liveDesignation,
       };
     },
     async insertRedemption(input) {
@@ -181,6 +199,8 @@ export function createPrismaRedemptionStore(tx: PrismaTransactionClient): FoodRe
             operatorId: input.operatorId,
             servingSlot: input.servingSlot as PrismaServingSlot,
             redeemedAtOperatorZone: input.operatorZone,
+            unlimitedRepeat: input.unlimitedRepeat ?? false,
+            idempotencyKey: input.idempotencyKey ?? null,
           },
         });
         await tx.$executeRaw`RELEASE SAVEPOINT coupon_redeem_insert`;
@@ -199,11 +219,18 @@ export function createPrismaRedemptionStore(tx: PrismaTransactionClient): FoodRe
           couponId,
           redeemedOn: attendanceDateForStorage(redemptionDate),
         },
-        select: { servingSlot: true, redeemedAt: true },
+        select: {
+          servingSlot: true,
+          redeemedAt: true,
+          idempotencyKey: true,
+          unlimitedRepeat: true,
+        },
       });
       return rows.map((row) => ({
         servingSlot: row.servingSlot,
         redeemedAt: row.redeemedAt,
+        idempotencyKey: row.idempotencyKey,
+        unlimitedRepeat: row.unlimitedRepeat,
       }));
     },
   };
@@ -211,51 +238,149 @@ export function createPrismaRedemptionStore(tx: PrismaTransactionClient): FoodRe
 
 function baseRecipient(coupon: CouponMatch) {
   return {
-    meal: coupon.mealType,
     recipientName: coupon.recipientName,
     designation: coupon.designation,
     institution: coupon.institution,
   };
 }
 
-async function redeemLunch(
+const COOLDOWN_MESSAGE =
+  "This coupon was just redeemed. Start a new scan before serving again.";
+
+function displayedDesignation(coupon: CouponMatch): string | null {
+  if (coupon.sourceKind === "employee") return coupon.liveEmployeeDesignation ?? null;
+  return coupon.designation;
+}
+
+function isLiveOrganizer(coupon: CouponMatch): boolean {
+  return coupon.sourceKind === "employee" && isOrganizerDesignation(coupon.liveEmployeeDesignation);
+}
+
+async function applySlotPlan(
   coupon: CouponMatch,
-  input: { operatorId: string; now: Date; redemptionDate: string; operatorZone: FoodZone },
-  store: FoodRedemptionStore
+  input: {
+    operatorId: string;
+    now: Date;
+    redemptionDate: string;
+    operatorZone: FoodZone;
+    idempotencyKey?: string | null;
+  },
+  store: FoodRedemptionStore,
+  slot: CouponRedemptionServingSlot,
+  meal: FoodRedemptionMeal
 ): Promise<FoodRedemptionResult> {
-  const servingSlot = COUPON_REDEMPTION_SERVING_SLOT.LUNCH;
+  const serving = slotForMeal(meal, slot);
+  const loadRows = () => store.listRedemptionsForDate(coupon.id, input.redemptionDate);
+  const existing = await loadRows();
+  const plan = planSlotRedemption({
+    organizer: isLiveOrganizer(coupon),
+    slot,
+    now: input.now,
+    idempotencyKey: input.idempotencyKey ?? null,
+    rows: existing.map((row) => ({
+      servingSlot: row.servingSlot,
+      redeemedAt: row.redeemedAt,
+      idempotencyKey: row.idempotencyKey ?? null,
+      unlimitedRepeat: row.unlimitedRepeat ?? false,
+    })),
+    legacyBlocksNewRefreshment: legacyRefreshmentSlotsBlockAllNewRedemptions(
+      existing.map((row) => row.servingSlot)
+    ),
+  });
+  const recipient = { ...baseRecipient(coupon), designation: displayedDesignation(coupon) };
+  if (plan.kind === "replay") {
+    return {
+      outcome: "redeemed",
+      meal,
+      serving,
+      ...recipient,
+      unlimited: isLiveOrganizer(coupon),
+      redeemedAt: plan.redeemedAt.toISOString(),
+      redemptionDate: input.redemptionDate,
+    };
+  }
+  if (plan.kind === "already") {
+    return {
+      outcome: "already_redeemed",
+      meal,
+      serving,
+      ...recipient,
+      unlimited: isLiveOrganizer(coupon),
+      redeemedAt: plan.redeemedAt.toISOString(),
+      redemptionDate: input.redemptionDate,
+    };
+  }
+  if (plan.kind === "cooldown") {
+    return {
+      outcome: "organizer_cooldown",
+      meal,
+      serving,
+      ...recipient,
+      unlimited: true,
+      message: COOLDOWN_MESSAGE,
+      redeemedAt: plan.redeemedAt.toISOString(),
+      redemptionDate: input.redemptionDate,
+    };
+  }
   const inserted = await store.insertRedemption({
     couponId: coupon.id,
     redemptionDate: input.redemptionDate,
     redeemedAt: input.now,
     operatorId: input.operatorId,
-    servingSlot,
+    servingSlot: slot,
     operatorZone: input.operatorZone,
+    unlimitedRepeat: plan.unlimitedRepeat,
+    idempotencyKey: input.idempotencyKey ?? null,
   });
   if ("conflict" in inserted) {
-    const existing = (
-      await store.listRedemptionsForDate(coupon.id, input.redemptionDate)
-    ).find((row) => row.servingSlot === servingSlot);
+    const again = await loadRows();
+    const replay = input.idempotencyKey
+      ? again.find((row) => row.idempotencyKey === input.idempotencyKey)
+      : undefined;
     return {
-      outcome: "already_redeemed",
-      serving: "LUNCH",
-      ...baseRecipient(coupon),
-      redeemedAt: (existing?.redeemedAt ?? input.now).toISOString(),
+      outcome: replay ? "redeemed" : "already_redeemed",
+      meal,
+      serving,
+      ...recipient,
+      unlimited: isLiveOrganizer(coupon),
+      redeemedAt: (replay?.redeemedAt ?? again.find((row) => row.servingSlot === slot)?.redeemedAt ?? input.now).toISOString(),
       redemptionDate: input.redemptionDate,
     };
   }
   return {
     outcome: "redeemed",
-    serving: "LUNCH",
-    ...baseRecipient(coupon),
+    meal,
+    serving,
+    ...recipient,
+    unlimited: plan.unlimitedRepeat,
     redeemedAt: input.now.toISOString(),
     redemptionDate: input.redemptionDate,
   };
 }
 
+async function redeemLunch(
+  coupon: CouponMatch,
+  input: {
+    operatorId: string;
+    now: Date;
+    redemptionDate: string;
+    operatorZone: FoodZone;
+    idempotencyKey?: string | null;
+  },
+  store: FoodRedemptionStore
+): Promise<FoodRedemptionResult> {
+  return applySlotPlan(coupon, input, store, COUPON_REDEMPTION_SERVING_SLOT.LUNCH, "LUNCH");
+}
+
 async function redeemRefreshment(
   coupon: CouponMatch,
-  input: { operatorId: string; now: Date; redemptionDate: string; operatorZone: FoodZone },
+  input: {
+    operatorId: string;
+    now: Date;
+    redemptionDate: string;
+    operatorZone: FoodZone;
+    idempotencyKey?: string | null;
+  },
   store: FoodRedemptionStore
 ): Promise<FoodRedemptionResult> {
   const eligibility = refreshmentEligibilityAt(input.now);
@@ -264,77 +389,11 @@ async function redeemRefreshment(
   }
   const targetSlot = servingSlotForRefreshment(eligibility);
   if (!targetSlot) return { outcome: "refreshment_blocked_hours" };
-
-  const existing = await store.listRedemptionsForDate(coupon.id, input.redemptionDate);
-  const slots = existing.map((row) => row.servingSlot);
-  if (legacyRefreshmentSlotsBlockAllNewRedemptions(slots)) {
-    const legacy = existing[0];
-    return {
-      outcome: "already_redeemed",
-      serving: slotForMeal("SNACKS", legacy?.servingSlot ?? targetSlot),
-      ...baseRecipient(coupon),
-      redeemedAt: (legacy?.redeemedAt ?? input.now).toISOString(),
-      redemptionDate: input.redemptionDate,
-    };
-  }
-
-  const morningTaken = slots.includes(COUPON_REDEMPTION_SERVING_SLOT.REFRESHMENT_MORNING);
-  const afternoonTaken = slots.includes(COUPON_REDEMPTION_SERVING_SLOT.REFRESHMENT_AFTERNOON);
-
-  if (targetSlot === COUPON_REDEMPTION_SERVING_SLOT.REFRESHMENT_MORNING && morningTaken) {
-    const row = existing.find(
-      (item) => item.servingSlot === COUPON_REDEMPTION_SERVING_SLOT.REFRESHMENT_MORNING
-    );
-    return {
-      outcome: "already_redeemed",
-      serving: "REFRESHMENT_FIRST",
-      ...baseRecipient(coupon),
-      redeemedAt: (row?.redeemedAt ?? input.now).toISOString(),
-      redemptionDate: input.redemptionDate,
-    };
-  }
-  if (targetSlot === COUPON_REDEMPTION_SERVING_SLOT.REFRESHMENT_AFTERNOON && afternoonTaken) {
-    const row = existing.find(
-      (item) => item.servingSlot === COUPON_REDEMPTION_SERVING_SLOT.REFRESHMENT_AFTERNOON
-    );
-    return {
-      outcome: "already_redeemed",
-      serving: "REFRESHMENT_SECOND",
-      ...baseRecipient(coupon),
-      redeemedAt: (row?.redeemedAt ?? input.now).toISOString(),
-      redemptionDate: input.redemptionDate,
-    };
-  }
-
-  const inserted = await store.insertRedemption({
-    couponId: coupon.id,
-    redemptionDate: input.redemptionDate,
-    redeemedAt: input.now,
-    operatorId: input.operatorId,
-    servingSlot: targetSlot,
-    operatorZone: input.operatorZone,
-  });
-  if ("conflict" in inserted) {
-    const row = existing.find((item) => item.servingSlot === targetSlot);
-    return {
-      outcome: "already_redeemed",
-      serving: servingForSlot(targetSlot),
-      ...baseRecipient(coupon),
-      redeemedAt: (row?.redeemedAt ?? input.now).toISOString(),
-      redemptionDate: input.redemptionDate,
-    };
-  }
-  return {
-    outcome: "redeemed",
-    serving: servingForSlot(targetSlot),
-    ...baseRecipient(coupon),
-    redeemedAt: input.now.toISOString(),
-    redemptionDate: input.redemptionDate,
-  };
+  return applySlotPlan(coupon, input, store, targetSlot, "SNACKS");
 }
 
 async function redeemFoodCouponWithStore(
-  input: { qrPayload: string; operatorId: string; now?: Date },
+  input: { qrPayload: string; operatorId: string; now?: Date; idempotencyKey?: string | null },
   store: FoodRedemptionStore,
   operatorZone: FoodZone
 ): Promise<FoodRedemptionResult> {
@@ -351,7 +410,13 @@ async function redeemFoodCouponWithStore(
   }
   const now = input.now ?? new Date();
   const redemptionDate = istCalendarDate(now);
-  const base = { operatorId: input.operatorId, now, redemptionDate, operatorZone };
+  const base = {
+    operatorId: input.operatorId,
+    now,
+    redemptionDate,
+    operatorZone,
+    idempotencyKey: input.idempotencyKey ?? null,
+  };
   if (coupon.mealType === "LUNCH") {
     return redeemLunch(coupon, base, store);
   }
@@ -359,7 +424,7 @@ async function redeemFoodCouponWithStore(
 }
 
 export async function redeemFoodCoupon(
-  input: { qrPayload: string; operatorId: string; now?: Date },
+  input: { qrPayload: string; operatorId: string; now?: Date; idempotencyKey?: string | null },
   store?: FoodRedemptionStore,
   operatorZoneForTest?: FoodZone
 ): Promise<FoodRedemptionResult> {

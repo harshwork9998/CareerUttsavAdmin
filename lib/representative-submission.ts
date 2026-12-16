@@ -5,6 +5,7 @@ export const REPRESENTATIVE_ROLE_OPTIONS = [
   "Admissions / Marketing",
   "Speaker / Expert",
   "Support Staff (Driver, Office Assistant, etc.)",
+  "Interns / Volunteers",
 ] as const;
 
 const ROLE_SET = new Set<string>(REPRESENTATIVE_ROLE_OPTIONS);

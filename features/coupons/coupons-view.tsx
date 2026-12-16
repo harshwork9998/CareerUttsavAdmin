@@ -28,7 +28,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Badge } from "@/components/ui/badge";
 import { couponDispatchNotice, parseCouponApiBody } from "@/lib/coupons/coupon-api-body";
+import { isOrganizerDesignation } from "@/lib/coupons/organizer-redemption";
+import { CURRENT_EVENT_ID } from "@/lib/current-events";
 import type { FoodZone, FoodZoneFilter } from "@/lib/coupons/food-zone";
 import type { RepresentativeCouponRow, UniversityCouponCard } from "@/lib/coupons/representatives";
 import {
@@ -55,13 +58,18 @@ type EmployeeRow = {
   foodZone: FoodZone | null;
   issuance: import("@/lib/coupons/representatives").CouponIssuanceView | null;
   sharedMobile: boolean;
+  groupId?: string | null;
+  groupName?: string | null;
 };
+
+type EmployeeGroupSummary = { id: string; name: string; employeeCount: number };
 
 type EmployeeForm = {
   name: string;
   designation: string;
   institution: string;
   mobileNumber: string;
+  groupId?: string;
 };
 
 const EMPTY_FORM: EmployeeForm = {
@@ -305,6 +313,16 @@ export function CouponsView() {
   const [employeeZoneFilter, setEmployeeZoneFilter] = useState<FoodZoneFilter>("ALL");
   const [employeeBulkZone, setEmployeeBulkZone] = useState<FoodZone>("ZONE_2");
   const [employeeZoneSaving, setEmployeeZoneSaving] = useState(false);
+  const [groupView, setGroupView] = useState("all");
+  const [groupDraft, setGroupDraft] = useState("");
+  const [createGroupOpen, setCreateGroupOpen] = useState(false);
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [deleteGroupOpen, setDeleteGroupOpen] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [moveTarget, setMoveTarget] = useState("ungrouped");
+  const [sendConfirm, setSendConfirm] = useState<null | "send" | "resend">(null);
+  const [selectAllGroupNote, setSelectAllGroupNote] = useState("");
+  const [explicitGroupRows, setExplicitGroupRows] = useState<EmployeeRow[]>([]);
 
   const universities = useQuery({
     queryKey: ["coupon-universities"],
@@ -319,11 +337,20 @@ export function CouponsView() {
   });
 
   const employees = useQuery({
-    queryKey: ["coupon-employees", search],
+    queryKey: ["coupon-employees", search, groupView],
     queryFn: async () => {
-      const response = await fetch(`/api/coupons/employees?q=${encodeURIComponent(search)}`);
+      const response = await fetch(
+        `/api/coupons/employees?q=${encodeURIComponent(search)}&group=${encodeURIComponent(groupView)}`
+      );
       if (!response.ok) throw new Error("Could not load employees");
-      return (await response.json()) as { employees: EmployeeRow[] };
+      return (await response.json()) as {
+        employees: EmployeeRow[];
+        groups: {
+          groups: EmployeeGroupSummary[];
+          ungroupedCount: number;
+          totalCount: number;
+        };
+      };
     },
   });
 
@@ -335,7 +362,7 @@ export function CouponsView() {
 
   useEffect(() => {
     setSelectedEmployees((current) => current.filter((id) => allEmployeeIds.includes(id)));
-  }, [search, allEmployeeIds.join(",")]);
+  }, [search, groupView, allEmployeeIds.join(",")]);
 
   const visibleSelectedIds = selectedEmployees.filter((id) => allEmployeeIds.includes(id));
   const allEmployeesSelected =
@@ -348,7 +375,10 @@ export function CouponsView() {
         {
           method: editingId ? "PATCH" : "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(form),
+          body: JSON.stringify({
+            ...form,
+            groupId: editingId ? undefined : groupView === "all" || groupView === "ungrouped" ? form.groupId : groupView,
+          }),
         }
       );
       const body = (await response.json()) as { error?: string };
@@ -367,6 +397,7 @@ export function CouponsView() {
     mutationFn: async (file: File) => {
       const body = new FormData();
       body.set("file", file);
+      if (groupView !== "all" && groupView !== "ungrouped") body.set("groupId", groupView);
       const response = await fetch("/api/coupons/employees/import", { method: "POST", body });
       const payload = (await response.json()) as {
         error?: string;
@@ -388,9 +419,10 @@ export function CouponsView() {
     onError: (error: Error) => setImportReport(error.message),
   });
 
+  const dispatchRows = explicitGroupRows.length > 0 ? explicitGroupRows : rows.filter((row) => visibleSelectedIds.includes(row.id));
+
   async function deliverEmployees(mode: "send" | "resend") {
-    const targets = rows
-      .filter((row) => visibleSelectedIds.includes(row.id))
+    const targets = dispatchRows
       .map((row) => ({
         name: row.name,
         designation: row.designation,
@@ -406,7 +438,15 @@ export function CouponsView() {
       const response = await fetch("/api/coupons/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode, targets }),
+        body: JSON.stringify({
+          mode,
+          targets,
+          confirmation: {
+            eventId: CURRENT_EVENT_ID,
+            view: groupView,
+            employeeIds: targets.map((target) => target.sourceEmployeeId),
+          },
+        }),
       });
       const body = parseCouponApiBody(await response.text());
       if (!response.ok || body.error) throw new Error(body.error ?? "Could not send coupons");
@@ -500,13 +540,76 @@ export function CouponsView() {
         </TabsContent>
         <TabsContent value="employees" className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                ["all", "All Employees", employees.data?.groups.totalCount ?? 0],
+                ["ungrouped", "Ungrouped", employees.data?.groups.ungroupedCount ?? 0],
+              ] as const
+            ).map(([id, label, count]) => (
+              <Button
+                key={id}
+                type="button"
+                size="sm"
+                variant={groupView === id ? "default" : "outline"}
+                onClick={() => {
+                  setGroupView(id);
+                  setSelectedEmployees([]);
+                  setSelectAllGroupNote("");
+                  setExplicitGroupRows([]);
+                }}
+              >
+                {label} ({count})
+              </Button>
+            ))}
+            {employees.data?.groups.groups.map((group) => (
+              <Button
+                key={group.id}
+                type="button"
+                size="sm"
+                variant={groupView === group.id ? "default" : "outline"}
+                onClick={() => {
+                  setGroupView(group.id);
+                  setSelectedEmployees([]);
+                  setSelectAllGroupNote("");
+                  setExplicitGroupRows([]);
+                }}
+              >
+                {group.name} ({group.employeeCount})
+              </Button>
+            ))}
+            <Button type="button" size="sm" variant="secondary" onClick={() => {
+              setGroupDraft("");
+              setCreateGroupOpen(true);
+            }}>
+              Create Group
+            </Button>
+          </div>
+          {groupView !== "all" && groupView !== "ungrouped" ? (
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" size="sm" variant="outline" onClick={() => {
+                const current = employees.data?.groups.groups.find((group) => group.id === groupView);
+                setGroupDraft(current?.name ?? "");
+                setRenameOpen(true);
+              }}>
+                Rename Group
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => setDeleteGroupOpen(true)}>
+                Delete Group
+              </Button>
+            </div>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-sm font-medium">Filter by zone</span>
             <FoodZoneFilterSelect value={employeeZoneFilter} onChange={setEmployeeZoneFilter} />
           </div>
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
             <Input
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setSelectAllGroupNote("");
+                setExplicitGroupRows([]);
+              }}
               placeholder="Search name, designation, institution, or mobile"
               className="lg:max-w-md"
               aria-label="Search employees"
@@ -520,6 +623,15 @@ export function CouponsView() {
                 }}
               >
                 Download Excel template
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  window.location.href = `/api/coupons/employees/export?group=${encodeURIComponent(groupView)}`;
+                }}
+              >
+                Export employees
               </Button>
               <label className="inline-flex">
                 <input
@@ -570,12 +682,36 @@ export function CouponsView() {
                     type="button"
                     variant="ghost"
                     size="sm"
+                    onClick={async () => {
+                      const response = await fetch(
+                        `/api/coupons/employees?group=${encodeURIComponent(groupView)}`
+                      );
+                      const body = (await response.json()) as { employees?: EmployeeRow[] };
+                      const chosen = body.employees ?? [];
+                      setExplicitGroupRows(chosen);
+                      setSelectedEmployees(chosen.map((row) => row.id));
+                      setSelectAllGroupNote(
+                        search.trim()
+                          ? "Select all in this group includes employees outside the current search."
+                          : ""
+                      );
+                    }}
+                  >
+                    Select all in group
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
                     disabled={visibleSelectedIds.length === 0}
                     onClick={() => setSelectedEmployees([])}
                   >
                     Deselect all
                   </Button>
                 </div>
+                {selectAllGroupNote ? (
+                  <p className="text-xs text-amber-800">{selectAllGroupNote}</p>
+                ) : null}
                 <p className="text-sm">
                   {visibleSelectedIds.length} selected
                   {visibleSelectedIds.length !== selectedEmployees.length
@@ -620,7 +756,14 @@ export function CouponsView() {
                             />
                           </td>
                           <td className="py-3 pr-3">{row.name}</td>
-                          <td className="py-3 pr-3">{row.designation}</td>
+                          <td className="py-3 pr-3">
+                            {row.designation}
+                            {isOrganizerDesignation(row.designation) ? (
+                              <Badge variant="secondary" className="ml-2">
+                                Unlimited
+                              </Badge>
+                            ) : null}
+                          </td>
                           <td className="py-3 pr-3">{row.institution}</td>
                           <td className="py-3 pr-3">{row.mobileNumber}</td>
                           <td className="py-3 pr-3">
@@ -756,15 +899,23 @@ export function CouponsView() {
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={employeeSending || visibleSelectedIds.length === 0}
-                  onClick={() => deliverEmployees("resend")}
+                  disabled={employeeSending || dispatchRows.length === 0}
+                  onClick={() => setSendConfirm("resend")}
                 >
                   Resend
                 </Button>
                 <Button
                   type="button"
-                  disabled={employeeSending || visibleSelectedIds.length === 0}
-                  onClick={() => deliverEmployees("send")}
+                  variant="outline"
+                  disabled={dispatchRows.length === 0}
+                  onClick={() => setMoveOpen(true)}
+                >
+                  Move to Group
+                </Button>
+                <Button
+                  type="button"
+                  disabled={employeeSending || dispatchRows.length === 0}
+                  onClick={() => setSendConfirm("send")}
                 >
                   Send
                 </Button>
@@ -830,6 +981,172 @@ export function CouponsView() {
         </AlertDialogContent>
       </AlertDialog>
 
+      <Dialog open={createGroupOpen} onOpenChange={setCreateGroupOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Create Group</DialogTitle>
+          </DialogHeader>
+          <form
+            className="space-y-3"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              const response = await fetch("/api/coupons/employees/groups", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name: groupDraft }),
+              });
+              const body = (await response.json()) as { error?: string; group?: { id: string } };
+              if (!response.ok) {
+                toast.error(body.error ?? "Could not create the group");
+                return;
+              }
+              setCreateGroupOpen(false);
+              setGroupDraft("");
+              if (body.group?.id) setGroupView(body.group.id);
+              await queryClient.invalidateQueries({ queryKey: ["coupon-employees"] });
+            }}
+          >
+            <Label htmlFor="new-group-name">Group name</Label>
+            <Input id="new-group-name" value={groupDraft} onChange={(event) => setGroupDraft(event.target.value)} required />
+            <DialogFooter>
+              <Button type="submit">Create</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={renameOpen} onOpenChange={setRenameOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Rename Group</DialogTitle>
+          </DialogHeader>
+          <form
+            className="space-y-3"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              const response = await fetch(`/api/coupons/employees/groups/${groupView}`, {
+                method: "PATCH",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ name: groupDraft }),
+              });
+              const body = (await response.json()) as { error?: string };
+              if (!response.ok) {
+                toast.error(body.error ?? "Could not rename the group");
+                return;
+              }
+              setRenameOpen(false);
+              await queryClient.invalidateQueries({ queryKey: ["coupon-employees"] });
+            }}
+          >
+            <Input value={groupDraft} onChange={(event) => setGroupDraft(event.target.value)} required />
+            <DialogFooter>
+              <Button type="submit">Save</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <AlertDialog open={deleteGroupOpen} onOpenChange={setDeleteGroupOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete this group?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {employees.data?.groups.groups.find((group) => group.id === groupView)?.name} has{" "}
+              {employees.data?.groups.groups.find((group) => group.id === groupView)?.employeeCount ?? 0}{" "}
+              employees. Employees and their coupons stay in place and move to Ungrouped. Nothing is sent on WhatsApp.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={async () => {
+                const response = await fetch(`/api/coupons/employees/groups/${groupView}`, { method: "DELETE" });
+                if (!response.ok) {
+                  toast.error("Could not delete the group");
+                  return;
+                }
+                setGroupView("ungrouped");
+                setSelectedEmployees([]);
+                await queryClient.invalidateQueries({ queryKey: ["coupon-employees"] });
+              }}
+            >
+              Delete group
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+      <Dialog open={moveOpen} onOpenChange={setMoveOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Move to Group</DialogTitle>
+          </DialogHeader>
+          <form
+            className="space-y-3"
+            onSubmit={async (event) => {
+              event.preventDefault();
+              const response = await fetch("/api/coupons/employees/move", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  employeeIds: dispatchRows.map((row) => row.id),
+                  groupId: moveTarget === "ungrouped" ? null : moveTarget,
+                }),
+              });
+              const body = (await response.json()) as { error?: string };
+              if (!response.ok) {
+                toast.error(body.error ?? "Could not move employees");
+                return;
+              }
+              setMoveOpen(false);
+              setSelectedEmployees([]);
+              await queryClient.invalidateQueries({ queryKey: ["coupon-employees"] });
+            }}
+          >
+            <select
+              className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+              value={moveTarget}
+              onChange={(event) => setMoveTarget(event.target.value)}
+            >
+              <option value="ungrouped">Ungrouped</option>
+              {employees.data?.groups.groups.map((group) => (
+                <option key={group.id} value={group.id}>
+                  {group.name}
+                </option>
+              ))}
+            </select>
+            <DialogFooter>
+              <Button type="submit">Move {dispatchRows.length}</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+      <AlertDialog open={sendConfirm !== null} onOpenChange={(open) => !open && setSendConfirm(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{sendConfirm === "resend" ? "Resend coupons?" : "Send coupons?"}</AlertDialogTitle>
+            <AlertDialogDescription>
+              Event {CURRENT_EVENT_ID}. View {groupView}. {dispatchRows.length} recipients. Coupons are issued only if needed, then sent on WhatsApp.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <ul className="max-h-48 overflow-y-auto text-sm">
+            {dispatchRows.map((row) => (
+                <li key={row.id}>
+                  {row.name} · {row.mobileNumber}
+                </li>
+              ))}
+          </ul>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                const mode = sendConfirm ?? "send";
+                setSendConfirm(null);
+                void deliverEmployees(mode);
+              }}
+            >
+              Confirm
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent>
           <DialogHeader>
@@ -869,6 +1186,24 @@ export function CouponsView() {
                 required
               />
             </div>
+            {!editingId && (groupView === "all" || groupView === "ungrouped") ? (
+              <div className="space-y-1">
+                <Label htmlFor="employee-group">Group</Label>
+                <select
+                  id="employee-group"
+                  className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+                  value={form.groupId ?? ""}
+                  onChange={(event) => setForm({ ...form, groupId: event.target.value })}
+                >
+                  <option value="">Ungrouped</option>
+                  {employees.data?.groups.groups.map((group) => (
+                    <option key={group.id} value={group.id}>
+                      {group.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ) : null}
             <div className="space-y-1">
               <Label htmlFor="employee-mobile">Mobile number</Label>
               <Input

@@ -8,6 +8,7 @@ export type FoodScannerRedeemOutcome =
   | "registration_qr"
   | "unknown"
   | "refreshment_blocked_hours"
+  | "organizer_cooldown"
   | "wrong_zone"
   | "operator_unassigned";
 
@@ -46,7 +47,10 @@ export function foodScannerSuccessHeadline(
     return "Wrong zone";
   }
   if (result.outcome === "refreshment_blocked_hours") {
-    return "Refreshment unavailable 1 PM – 3 PM IST";
+    return "Refreshment unavailable 12:30 PM – 3:00 PM IST";
+  }
+  if (result.outcome === "organizer_cooldown") {
+    return "Wait before another serving";
   }
   if (!success) {
     if (result.serving === "REFRESHMENT_FIRST") return "Already redeemed — first serving";

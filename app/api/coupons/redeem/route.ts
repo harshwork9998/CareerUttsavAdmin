@@ -9,20 +9,24 @@ export async function POST(request: Request) {
   const auth = await requireFoodRedemptionUser();
   if (auth instanceof NextResponse) return auth;
   let qrPayload = "";
+  let idempotencyKey = "";
   try {
-    const body = (await request.json()) as { qrPayload?: string };
+    const body = (await request.json()) as { qrPayload?: string; idempotencyKey?: string };
     qrPayload = body.qrPayload ?? "";
+    idempotencyKey = typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
   } catch {
     return NextResponse.json({ outcome: "invalid" }, { status: 400 });
   }
   const result = await redeemFoodCoupon({
     qrPayload,
     operatorId: auth.user.id,
+    idempotencyKey: idempotencyKey || null,
   });
   const status =
     result.outcome === "redeemed" ||
     result.outcome === "already_redeemed" ||
     result.outcome === "refreshment_blocked_hours" ||
+    result.outcome === "organizer_cooldown" ||
     result.outcome === "wrong_zone" ||
     result.outcome === "operator_unassigned"
       ? 200

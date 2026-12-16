@@ -46,12 +46,12 @@ describeReplay("coupon release preflight diagnostics (replay PostgreSQL)", () =>
     ).resolves.toBeUndefined();
   });
 
-  it("reports 37 baseline+release migrations on replay (post-replay state)", async () => {
+  it("reports 38 baseline+release migrations on replay (post-replay state)", async () => {
     const baseline = loadProductionBaselineMigrationNames();
     expect(baseline.length).toBe(31);
     const applied = await client.query<{ n: number }>(
       `SELECT COUNT(*)::int AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL`
     );
-    expect(applied.rows[0]?.n).toBe(37);
+    expect(applied.rows[0]?.n).toBe(38);
   });
 });
