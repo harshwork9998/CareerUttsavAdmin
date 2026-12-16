@@ -63,6 +63,7 @@ function baseRecord(
     leadSubSource: null,
     attributionTrackingCode: null,
     legacyCategoryPhoneDuplicateGroupId: null,
+    bulkImportId: null,
     registrationSeminars: [
       {
         id: "rsem-1",

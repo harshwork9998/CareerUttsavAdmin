@@ -114,6 +114,11 @@ function buildSeminarRows(
   });
 }
 
+function nullIfBlank(value: string | undefined): string | null {
+  const trimmed = value?.trim() ?? "";
+  return trimmed ? trimmed : null;
+}
+
 function buildCreateData(
   input: CreateRegistrationInput,
   event: Event,
@@ -121,7 +126,8 @@ function buildCreateData(
   registrationNumber: string,
   now: Date,
   source: RegistrationSource,
-  attribution?: RegistrationAttributionSnapshot | null
+  attribution?: RegistrationAttributionSnapshot | null,
+  extras?: { blankOptionalsAsNull?: boolean; bulkImportId?: string | null }
 ): Prisma.RegistrationUncheckedCreateInput {
   const base = {
     id,
@@ -143,18 +149,20 @@ function buildCreateData(
         email: input.email,
         phone: input.phone,
       });
+      const blankOptionals = Boolean(extras?.blankOptionalsAsNull);
       return {
         ...base,
         studentName: input.studentName,
-        email: input.email,
+        email: blankOptionals ? nullIfBlank(input.email) : input.email,
         phone: input.phone,
         parentPhone: input.parentPhone ?? null,
         college: input.college,
         classLabel: input.classLabel,
         interestedStream: input.interestedStream,
-        board: input.board,
-        gender: input.gender,
-        city: input.city,
+        board: blankOptionals ? nullIfBlank(input.board) : input.board,
+        gender: blankOptionals ? (input.gender ?? null) : input.gender,
+        city: blankOptionals ? nullIfBlank(input.city) : input.city,
+        ...(extras?.bulkImportId ? { bulkImportId: extras.bulkImportId } : {}),
         state: event.state?.trim() || "Karnataka",
         emailNormalized: normalized.emailNormalized,
         phoneLast10: normalized.phoneLast10,
@@ -477,6 +485,8 @@ export async function createPrismaRegistration(
     attemptId?: string | null;
     attemptLastStep?: RegistrationAttemptStep;
     attribution?: RegistrationAttributionSnapshot | null;
+    blankOptionalsAsNull?: boolean;
+    bulkImportId?: string | null;
   }
 ): Promise<Registration> {
   const now = new Date();
@@ -516,7 +526,7 @@ export async function createPrismaRegistration(
         : [];
 
     const source = input.kind === "student" ? (options?.source ?? "UNKNOWN") : "UNKNOWN";
-    const record = await tx.registration.create({
+      const record = await tx.registration.create({
       data: buildCreateData(
         input,
         event,
@@ -524,7 +534,13 @@ export async function createPrismaRegistration(
         registrationNumber,
         now,
         source,
-        input.kind === "student" ? options?.attribution ?? null : null
+        input.kind === "student" ? options?.attribution ?? null : null,
+        input.kind === "student"
+          ? {
+              blankOptionalsAsNull: options?.blankOptionalsAsNull,
+              bulkImportId: options?.bulkImportId,
+            }
+          : undefined
       ),
       include: registrationInclude,
     });

@@ -69,7 +69,7 @@ export type CreateStudentRegistrationInput = {
   classLabel: string;
   interestedStream: string;
   board: string;
-  gender: (typeof REGISTRATION_GENDER_OPTIONS)[number];
+  gender?: (typeof REGISTRATION_GENDER_OPTIONS)[number];
   city: string;
   seminarInterests?: string[];
   /** Optional stable ids from the public website; must agree with seminarInterests when both are sent. */
@@ -115,7 +115,7 @@ export type CreateRegistrationInput =
   | CreatePartnerRegistrationInput
   | CreateStudentAmbassadorRegistrationInput;
 
-function isValidEmail(value: string): boolean {
+export function isValidEmail(value: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 
@@ -146,7 +146,7 @@ function resolveEvent(
   return { ok: true, event };
 }
 
-function validateSeminarIdsAgainstInterests(input: {
+export function validateSeminarIdsAgainstInterests(input: {
   seminarIds?: string[];
   seminarInterests: string[];
   eventSeminars: Array<{ id: string; title: string }>;

@@ -34,13 +34,29 @@ function partnerWith(documents: PartnerPortalDocument[] = []): Partner {
         representativeSlotCount: 1,
       },
     ],
+    primaryContact: {
+      name: "Asha Rao",
+      designation: "Dean",
+      phone: "9886010001",
+      email: "asha@example.edu",
+    },
+    secondaryContact: { name: "", designation: "", phone: "", email: "" },
+    relationshipOwner: {
+      organization: "K2",
+      managerName: "",
+      managerPhone: "",
+      managerEmail: "",
+    },
+    stageRemarks: [],
     portalDocuments: documents,
     portalFasciaName: "",
     portalWebsiteUrl: "",
     portalSmsContent: "",
     portalSeminarSpeakers: [],
     portalRepresentatives: [],
-  } as Partner;
+    createdAt: "2026-07-01T00:00:00.000Z",
+    updatedAt: "2026-07-01T00:00:00.000Z",
+  };
 }
 
 describe("admin partner file upload against mocked storage", () => {

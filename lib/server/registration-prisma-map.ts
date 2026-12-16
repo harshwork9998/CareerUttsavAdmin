@@ -95,7 +95,7 @@ export function mapPrismaRegistrationToApi(
         classLabel: optionalString(record.classLabel),
         interestedStream: optionalString(record.interestedStream),
         board: optionalString(record.board),
-        gender: record.gender as StudentRegistration["gender"] | undefined,
+        gender: record.gender ?? undefined,
         city: record.city ?? "",
         state: record.state ?? "",
         course: optionalString(record.course),

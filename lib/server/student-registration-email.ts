@@ -26,6 +26,15 @@ export type StudentWelcomeEmailInput = {
 export async function sendStudentWelcomeEmail(
   input: StudentWelcomeEmailInput
 ): Promise<SendEmailResult> {
+  if (!input.to?.trim()) {
+    return {
+      ok: false,
+      error: "Recipient email is required",
+      durationMs: 0,
+      outcome: "definitive_failure",
+    };
+  }
+
   const [logoContent, qrContent] = await Promise.all([
     loadPartnerEmailLogo(),
     generateRegistrationQrPngBase64(input.registrationId),

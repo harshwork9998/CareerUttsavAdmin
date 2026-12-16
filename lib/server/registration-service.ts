@@ -1,3 +1,4 @@
+import { evaluateBulkStudentRow } from "@/lib/bulk-registration/evaluate-row";
 import { sendStudentWelcomeEmail } from "@/lib/server/student-registration-email";
 import { resolveRegistration } from "@/lib/enrich-registration";
 import { consumePhoneVerification } from "@/lib/otp";
@@ -27,6 +28,7 @@ import type { RegistrationSource } from "@/lib/registration-source";
 import {
   finalizeRegistrationAttempts,
   getRegistrationAttempt,
+  listInProgressRegistrationAttemptsForPhone,
 } from "@/lib/server/registration-attempt-store";
 import {
   registrationAttemptLastStepForSource,
@@ -212,6 +214,7 @@ function duplicatePayload(
 
 function scheduleStudentWelcomeEmail(registration: Registration): void {
   if (!isStudentRegistration(registration)) return;
+  if (!registration.email?.trim()) return;
 
   void sendStudentWelcomeEmail({
     to: registration.email,
@@ -267,6 +270,15 @@ export type StudentRegistrationCreateOptions = {
   attemptId?: string | null;
   /** Trusted snapshot from WhatsApp conversation — never from HTTP body text fields. */
   attributionSnapshot?: RegistrationAttributionSnapshot | null;
+  /**
+   * Server-only bulk import. Optional email, gender, board and city, no OTP,
+   * and no automatic messages unless suppressEmail is false.
+   */
+  bulkImport?: {
+    suppressEmail: boolean;
+    attribution: RegistrationAttributionSnapshot | null;
+    bulkImportId: string;
+  };
 };
 
 async function resolveStudentAttributionForCreate(
@@ -274,6 +286,7 @@ async function resolveStudentAttributionForCreate(
   options: StudentRegistrationCreateOptions,
   attempt: Awaited<ReturnType<typeof getRegistrationAttempt>> | null
 ): Promise<RegistrationAttributionSnapshot | null> {
+  if (options.bulkImport) return options.bulkImport.attribution;
   if (options.isAdminRequest) return null;
   if (options.attributionSnapshot) return options.attributionSnapshot;
 
@@ -305,23 +318,68 @@ export async function createStudentRegistration(
   body: Partial<CreateStudentRegistrationInput>,
   options: StudentRegistrationCreateOptions = {}
 ): Promise<RegistrationCreateResult> {
-  const events = await listEventsForApi();
-  const validated = validateRegistrationCreate(
-    { ...body, kind: "student" },
-    events
-  );
-  if (!validated.ok) {
+  if (options.bulkImport && !options.isAdminRequest) {
     return {
       ok: false,
-      error: { status: 400, body: { error: validated.error } },
+      error: { status: 403, body: { error: "Forbidden" } },
     };
   }
 
-  if (validated.data.kind !== "student") {
-    return {
-      ok: false,
-      error: { status: 400, body: { error: "Invalid student registration" } },
-    };
+  const events = await listEventsForApi();
+  let validated: { data: CreateStudentRegistrationInput };
+  if (options.bulkImport) {
+    const eventId = body.eventId?.trim() ?? "";
+    const bulkEvent = events.find((item) => item.id === eventId);
+    if (!bulkEvent) {
+      return {
+        ok: false,
+        error: { status: 400, body: { error: "Selected event was not found" } },
+      };
+    }
+    const evaluation = evaluateBulkStudentRow(
+      {
+        eventId,
+        studentName: body.studentName ?? "",
+        email: body.email ?? "",
+        phone: body.phone ?? "",
+        college: body.college ?? "",
+        classLabel: body.classLabel ?? "",
+        interestedStream: body.interestedStream ?? "",
+        board: body.board ?? "",
+        gender: body.gender ?? "",
+        city: body.city ?? "",
+        seminarInterests: body.seminarInterests ?? [],
+        seminarIds: body.seminarIds ?? [],
+      },
+      bulkEvent
+    );
+    if (!evaluation.data) {
+      return {
+        ok: false,
+        error: {
+          status: 400,
+          body: {
+            error: evaluation.errors.join(" ") || "Invalid student registration",
+          },
+        },
+      };
+    }
+    validated = { data: evaluation.data };
+  } else {
+    const result = validateRegistrationCreate({ ...body, kind: "student" }, events);
+    if (!result.ok) {
+      return {
+        ok: false,
+        error: { status: 400, body: { error: result.error } },
+      };
+    }
+    if (result.data.kind !== "student") {
+      return {
+        ok: false,
+        error: { status: 400, body: { error: "Invalid student registration" } },
+      };
+    }
+    validated = { data: result.data };
   }
 
   const event = events.find((item) => item.id === validated.data.eventId);
@@ -392,7 +450,19 @@ export async function createStudentRegistration(
   let attemptLastStep: RegistrationAttemptStep | undefined;
   let linkedAttempt: Awaited<ReturnType<typeof getRegistrationAttempt>> = null;
 
-  if (options.isAdminRequest || options.trustedInternalRegistration) {
+  if (options.bulkImport) {
+    source = "DIRECT_ENTRY";
+    const openAttempts = await listInProgressRegistrationAttemptsForPhone({
+      eventId: event.id,
+      phoneLast10: phoneLast10 ?? "",
+    });
+    const newest = [...openAttempts].sort((left, right) =>
+      right.lastActivityAt.localeCompare(left.lastActivityAt)
+    )[0];
+    attemptId = newest?.id ?? null;
+    linkedAttempt = newest ?? null;
+    attemptLastStep = undefined;
+  } else if (options.isAdminRequest || options.trustedInternalRegistration) {
     source = resolveCompletedStudentSource(options);
     attemptId = options.isAdminRequest
       ? null
@@ -452,8 +522,12 @@ export async function createStudentRegistration(
         attemptId,
         attemptLastStep,
         attribution,
+        blankOptionalsAsNull: Boolean(options.bulkImport),
+        bulkImportId: options.bulkImport?.bulkImportId ?? null,
       });
-      scheduleStudentWelcomeEmail(created);
+      if (!options.bulkImport?.suppressEmail) {
+        scheduleStudentWelcomeEmail(created);
+      }
       return { ok: true, registration: created };
     } catch (error) {
       if (isPrismaUniqueConstraintError(error)) {
@@ -546,7 +620,9 @@ export async function createStudentRegistration(
   saveEvents(nextEvents);
 
   const resolved = resolveRegistration(created, nextEvents);
-  scheduleStudentWelcomeEmail(resolved);
+  if (!options.bulkImport?.suppressEmail) {
+    scheduleStudentWelcomeEmail(resolved);
+  }
   return { ok: true, registration: resolved };
 }
 

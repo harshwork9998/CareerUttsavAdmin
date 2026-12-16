@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Download, Plus, Users } from "lucide-react";
+import { ChevronDown, Download, FileSpreadsheet, Plus, Users } from "lucide-react";
 import { toast } from "sonner";
 
 import {
@@ -61,6 +61,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AddStudentDialog } from "./add-student-dialog";
+import { BulkRegistrationDialog } from "./bulk-registration-dialog";
 import { AddKindRegistrationDialog } from "./add-kind-registration-dialog";
 import { RegistrationDetailDrawer } from "./registration-detail-drawer";
 import {
@@ -150,6 +151,7 @@ export function RegistrationsList() {
     useState<Registration | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [addDialogOpen, setAddDialogOpen] = useState(false);
+  const [bulkDialogOpen, setBulkDialogOpen] = useState(false);
   const [addKindDialog, setAddKindDialog] = useState<
     "school" | "partner_registration" | "student_ambassador" | null
   >(null);
@@ -684,6 +686,15 @@ export function RegistrationsList() {
             </DropdownMenu>
             <Button
               variant="outline"
+              className="gap-2"
+              disabled={currentEvents.length === 0}
+              onClick={() => setBulkDialogOpen(true)}
+            >
+              <FileSpreadsheet className="h-4 w-4" />
+              Bulk registration
+            </Button>
+            <Button
+              variant="outline"
               onClick={() =>
                 partialTab ? handleExportPartial() : handleExport(filtered)
               }
@@ -847,6 +858,11 @@ export function RegistrationsList() {
       <AddStudentDialog
         open={addDialogOpen}
         onOpenChange={setAddDialogOpen}
+        events={currentEvents}
+      />
+      <BulkRegistrationDialog
+        open={bulkDialogOpen}
+        onOpenChange={setBulkDialogOpen}
         events={currentEvents}
       />
 

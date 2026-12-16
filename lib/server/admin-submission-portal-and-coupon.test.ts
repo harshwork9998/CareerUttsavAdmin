@@ -166,8 +166,11 @@ describe("representative edits leave issued food coupons in place", () => {
       ],
     };
     const source = partner();
+    const representatives = source.portalRepresentatives;
+    expect(representatives).toBeDefined();
+    if (!representatives) return;
     const before = universityCardsFromPartners(
-      [source],
+      [{ id: source.id, name: source.name, portalRepresentatives: representatives }],
       new Map([["9886010001", issued]])
     );
     const edited = applyPortalSubmissionMutation(
