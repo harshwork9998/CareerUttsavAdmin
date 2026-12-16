@@ -145,6 +145,12 @@ describe("bulk student registration workbook", () => {
     ).join("\n");
     expect(xml).toContain("dataValidations");
     expect(xml).toContain("numFmt");
+    const registrations = await zip.file("xl/worksheets/sheet1.xml")?.async("string");
+    expect(registrations).toBeTruthy();
+    const validationAt = registrations?.indexOf("<dataValidations") ?? -1;
+    const marginsAt = registrations?.indexOf("<pageMargins") ?? -1;
+    expect(validationAt).toBeGreaterThan(0);
+    expect(marginsAt).toBeGreaterThan(validationAt);
   });
 
   it("accepts one, two and three seminars, including overlaps and case", async () => {

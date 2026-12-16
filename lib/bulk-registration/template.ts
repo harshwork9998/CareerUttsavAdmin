@@ -63,8 +63,35 @@ async function addValidations(buffer: Buffer, seminarCount: number): Promise<Buf
     blocks.push(listValidation(10 + index, `${BULK_LISTS_SHEET}!$E$1:$E$2`, "Seminar"));
   }
   const xml = `<dataValidations count="${blocks.length}">${blocks.join("")}</dataValidations>`;
-  zip.file(sheetPath, sheetXml.replace("</worksheet>", `${xml}</worksheet>`));
+  zip.file(sheetPath, insertDataValidations(sheetXml, xml));
   return Buffer.from(await zip.generateAsync({ type: "nodebuffer" }));
+}
+
+/**
+ * SpreadsheetML requires dataValidations before page margins and page setup.
+ * Appending them at the end of the worksheet makes Excel repair the file.
+ */
+function insertDataValidations(sheetXml: string, xml: string): string {
+  const anchors = [
+    "<hyperlinks",
+    "<printOptions",
+    "<pageMargins",
+    "<pageSetup",
+    "<headerFooter",
+    "<rowBreaks",
+    "<colBreaks",
+    "<drawing",
+    "<legacyDrawing",
+    "<tableParts",
+    "<extLst",
+  ];
+  let index = -1;
+  for (const anchor of anchors) {
+    const found = sheetXml.indexOf(anchor);
+    if (found >= 0 && (index < 0 || found < index)) index = found;
+  }
+  if (index < 0) return sheetXml.replace("</worksheet>", `${xml}</worksheet>`);
+  return `${sheetXml.slice(0, index)}${xml}${sheetXml.slice(index)}`;
 }
 
 export async function buildBulkRegistrationTemplate(event: Event): Promise<Buffer> {
