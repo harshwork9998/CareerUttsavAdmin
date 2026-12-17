@@ -203,23 +203,32 @@ export function OnSpotRegistrationPage() {
     }
   }
 
+  const dateLabel = selectedDate ? formatAttendanceDateLabel(selectedDate) : "";
+  const contextReady = Boolean(contextQuery.data);
+  const multipleEvents = (eventsQuery.data ?? []).length > 1;
+  const duplicateVisible = Boolean(duplicate?.duplicate && duplicate.registration);
+  const emailRow = duplicateVisible ? 3 : 2;
+  const schoolRow = emailRow + 1;
+  const classRow = schoolRow + 1;
+  const boardRow = classRow + 1;
+
   if (success) {
     const attendance = success.attendanceDates?.[0];
     return (
-      <div className="mx-auto max-w-lg space-y-4 px-4 py-6">
+      <div className="mx-auto flex w-full max-w-lg flex-col gap-3 lg:h-[calc(100dvh-3rem)] lg:max-w-xl lg:justify-center">
         <div className="rounded-2xl border-4 border-emerald-700 bg-emerald-600 p-5 text-center text-white">
-          <CheckCircle2 className="mx-auto mb-2 h-14 w-14" aria-hidden />
+          <CheckCircle2 className="mx-auto mb-2 h-12 w-12" aria-hidden />
           <p className="text-2xl font-bold">REGISTERED & CHECKED IN</p>
-          <p className="mt-3 text-xl font-semibold">{success.studentName}</p>
-          <p className="mt-2 font-mono text-lg">{success.registrationNumber}</p>
+          <p className="mt-2 text-xl font-semibold">{success.studentName}</p>
+          <p className="mt-1 font-mono text-lg">{success.registrationNumber}</p>
           <p className="text-base">{success.college}</p>
           {attendance ? <p className="mt-2 text-sm">{formatAttendanceDateLabel(attendance)}</p> : null}
           {success.seminarInterests && success.seminarInterests.length > 0 ? (
             <p className="mt-2 text-sm">{success.seminarInterests.join(", ")}</p>
           ) : null}
-          <p className="mt-3 text-sm">Pass ID is the gate QR.</p>
+          <p className="mt-2 text-sm">Pass ID is the gate QR.</p>
         </div>
-        <Button type="button" className="h-14 w-full text-base" onClick={nextStudent}>
+        <Button type="button" className="h-12 w-full text-base lg:h-14" onClick={nextStudent}>
           Next Student
         </Button>
       </div>
@@ -227,17 +236,37 @@ export function OnSpotRegistrationPage() {
   }
 
   return (
-    <div className="mx-auto max-w-lg space-y-4 px-4 py-4">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold">On-Spot Registration</h1>
-          <p className="text-sm text-muted-foreground">{eventTitle}</p>
+    <div className="mx-auto flex w-full max-w-lg flex-col gap-3 lg:mx-0 lg:h-[calc(100dvh-3rem)] lg:max-h-[calc(100dvh-3rem)] lg:max-w-none lg:gap-2 lg:overflow-hidden">
+      <header className="flex shrink-0 items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="text-lg font-semibold leading-tight lg:text-xl">On-Spot Registration</h1>
+          <p className="truncate text-sm text-muted-foreground">{eventTitle}</p>
+          {multipleEvents ? (
+            <label className="mt-1 block max-w-xs text-xs text-muted-foreground">
+              Event
+              <select
+                className="mt-0.5 h-8 w-full rounded-md border bg-background px-2 text-sm text-foreground"
+                value={eventId}
+                onChange={(event) => {
+                  setEventId(event.target.value);
+                  setSeminarIds([]);
+                }}
+              >
+                {eventsQuery.data?.map((event) => (
+                  <option key={event.id} value={event.id}>
+                    {event.title}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
         </div>
-        <label className="text-right text-sm">
-          <span className="mb-1 block text-muted-foreground">Date</span>
+        <label className="shrink-0 text-right text-xs font-medium text-muted-foreground">
+          <span className="mb-0.5 block">Date</span>
           <select
-            className="h-10 rounded-md border bg-background px-2"
+            className="h-10 min-w-[11.5rem] rounded-md border bg-background px-2 text-sm font-semibold text-foreground"
             value={selectedDate}
+            aria-label="Attendance date"
             onChange={(event) => {
               setSelectedDate(event.target.value);
               setSeminarIds([]);
@@ -250,98 +279,175 @@ export function OnSpotRegistrationPage() {
             ))}
           </select>
         </label>
-      </div>
-      {(eventsQuery.data ?? []).length > 1 ? (
-        <label className="block text-sm">
-          Event
-          <select
-            className="mt-1 h-10 w-full rounded-md border bg-background px-2"
-            value={eventId}
-            onChange={(event) => {
-              setEventId(event.target.value);
-              setSeminarIds([]);
-            }}
-          >
-            {eventsQuery.data?.map((event) => (
-              <option key={event.id} value={event.id}>
-                {event.title}
-              </option>
-            ))}
-          </select>
-        </label>
-      ) : null}
-      {!open ? (
-        <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-          On-Spot Registration is not currently available
-          {selectedDate ? ` for ${formatAttendanceDateLabel(selectedDate)}` : ""}. You can review that
-          day's seminars. Register & Check In is available only on the event day.
+      </header>
+
+      {contextReady && open ? (
+        <p className="shrink-0 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs leading-snug text-emerald-950 lg:text-sm">
+          Register & Check In is available for {dateLabel}.
         </p>
       ) : null}
-      <Field label="Student name" required>
-        <Input ref={nameRef} value={form.studentName} onChange={(event) => patch({ studentName: event.target.value })} />
-      </Field>
-      <Field label="Student mobile" required>
-        <Input inputMode="tel" value={form.phone} onChange={(event) => patch({ phone: event.target.value })} />
-      </Field>
-      {duplicate?.duplicate && duplicate.registration ? (
-        <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-900">
-          <p className="font-semibold">Student Already Registered</p>
-          <p>{duplicate.registration.studentName}</p>
-          <p className="font-mono">{duplicate.registration.registrationNumber}</p>
-          <p>{duplicate.registration.college}</p>
-          <p className="mt-1">Use Gate check-in for this pass. A new registration was not created.</p>
-        </div>
+      {contextReady && !open ? (
+        <p className="shrink-0 rounded-md border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs leading-snug text-amber-950 lg:text-sm">
+          On-Spot Registration is not currently available{dateLabel ? ` for ${dateLabel}` : ""}. Review
+          that day&apos;s seminars. Register & Check In is available only on the event day.
+        </p>
       ) : null}
-      <Field label="Email">
-        <Input type="email" value={form.email} onChange={(event) => patch({ email: event.target.value })} />
-      </Field>
-      <Field label="Parent mobile">
-        <Input inputMode="tel" value={form.parentPhone} onChange={(event) => patch({ parentPhone: event.target.value })} />
-      </Field>
-      <Field label="School or college" required>
-        <Input value={form.college} onChange={(event) => patch({ college: event.target.value })} />
-      </Field>
-      <Choice label="Class" value={form.classLabel} options={REGISTRATION_CLASS_OPTIONS} onChange={(classLabel) => patch({ classLabel })} />
-      <Choice label="Stream" value={form.interestedStream} options={REGISTRATION_STREAM_OPTIONS} onChange={(interestedStream) => patch({ interestedStream })} />
-      <Choice label="Board" value={form.board} options={REGISTRATION_BOARD_OPTIONS} onChange={(board) => patch({ board })} />
-      <Choice label="Gender" value={form.gender} options={REGISTRATION_GENDER_OPTIONS} onChange={(gender) => patch({ gender })} />
-      <Field label="City" required>
-        <Input value={form.city} onChange={(event) => patch({ city: event.target.value })} />
-      </Field>
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">Seminars (up to 3)</legend>
-        {seminars.length === 0 ? <p className="text-sm text-muted-foreground">No seminars are scheduled for this date.</p> : null}
-        {seminars.map((seminar) => {
-          const checked = seminarIds.includes(seminar.id);
-          const disabled = !checked && seminarIds.length >= 3;
-          return (
-            <label key={seminar.id} className="flex items-start gap-2 text-sm">
-              <input
-                type="checkbox"
-                className="mt-1"
-                checked={checked}
-                disabled={disabled}
-                onChange={() => toggleSeminar(seminar.id)}
+
+      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(16.5rem,0.85fr)] lg:gap-3 lg:overflow-hidden">
+        <section className="min-h-0 lg:overflow-y-auto lg:pr-1">
+          <div className="grid grid-cols-1 gap-2 lg:grid-cols-2 lg:gap-x-3 lg:gap-y-1.5">
+            <Field label="Student name" required className="lg:col-start-1 lg:row-start-1">
+              <Input
+                ref={nameRef}
+                className="h-10 lg:h-9"
+                value={form.studentName}
+                onChange={(event) => patch({ studentName: event.target.value })}
               />
-              <span>
-                <span className="font-medium">{seminar.title}</span>
-                <span className="block text-muted-foreground">
-                  {[seminar.startTime, seminar.endTime].filter(Boolean).join("–")}
-                  {seminar.hall ? ` · Hall ${seminar.hall}` : ""}
-                </span>
-              </span>
+            </Field>
+            <Field label="Student mobile" required className="lg:col-start-2 lg:row-start-1">
+              <Input
+                className="h-10 lg:h-9"
+                inputMode="tel"
+                value={form.phone}
+                onChange={(event) => patch({ phone: event.target.value })}
+              />
+            </Field>
+            {duplicateVisible && duplicate?.registration ? (
+              <div className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-900 lg:col-span-2 lg:row-start-2">
+                <p className="font-semibold">Student Already Registered</p>
+                <p>
+                  {duplicate.registration.studentName}
+                  <span className="mx-1 font-mono">{duplicate.registration.registrationNumber}</span>
+                  {duplicate.registration.college}
+                </p>
+                <p className="text-xs">Use Gate check-in for this pass. A new registration was not created.</p>
+              </div>
+            ) : null}
+            <Field label="Email" className={emailRow === 3 ? "lg:col-start-1 lg:row-start-3" : "lg:col-start-1 lg:row-start-2"}>
+              <Input
+                className="h-10 lg:h-9"
+                type="email"
+                value={form.email}
+                onChange={(event) => patch({ email: event.target.value })}
+              />
+            </Field>
+            <Field label="Parent mobile" className={emailRow === 3 ? "lg:col-start-2 lg:row-start-3" : "lg:col-start-2 lg:row-start-2"}>
+              <Input
+                className="h-10 lg:h-9"
+                inputMode="tel"
+                value={form.parentPhone}
+                onChange={(event) => patch({ parentPhone: event.target.value })}
+              />
+            </Field>
+            <Field
+              label="School or college"
+              required
+              className={schoolRow === 4 ? "lg:col-start-1 lg:row-start-4" : "lg:col-start-1 lg:row-start-3"}
+            >
+              <Input
+                className="h-10 lg:h-9"
+                value={form.college}
+                onChange={(event) => patch({ college: event.target.value })}
+              />
+            </Field>
+            <Field
+              label="City"
+              required
+              className={schoolRow === 4 ? "lg:col-start-2 lg:row-start-4" : "lg:col-start-2 lg:row-start-3"}
+            >
+              <Input
+                className="h-10 lg:h-9"
+                value={form.city}
+                onChange={(event) => patch({ city: event.target.value })}
+              />
+            </Field>
+            <Choice
+              label="Class"
+              value={form.classLabel}
+              options={REGISTRATION_CLASS_OPTIONS}
+              onChange={(classLabel) => patch({ classLabel })}
+              className={classRow === 5 ? "lg:col-start-1 lg:row-start-5" : "lg:col-start-1 lg:row-start-4"}
+            />
+            <Choice
+              label="Stream"
+              value={form.interestedStream}
+              options={REGISTRATION_STREAM_OPTIONS}
+              onChange={(interestedStream) => patch({ interestedStream })}
+              className={classRow === 5 ? "lg:col-start-2 lg:row-start-5" : "lg:col-start-2 lg:row-start-4"}
+            />
+            <Choice
+              label="Board"
+              value={form.board}
+              options={REGISTRATION_BOARD_OPTIONS}
+              onChange={(board) => patch({ board })}
+              className={boardRow === 6 ? "lg:col-start-1 lg:row-start-6" : "lg:col-start-1 lg:row-start-5"}
+            />
+            <Choice
+              label="Gender"
+              value={form.gender}
+              options={REGISTRATION_GENDER_OPTIONS}
+              onChange={(gender) => patch({ gender })}
+              className={boardRow === 6 ? "lg:col-start-2 lg:row-start-6" : "lg:col-start-2 lg:row-start-5"}
+            />
+          </div>
+        </section>
+
+        <section className="flex min-h-0 flex-col rounded-xl border bg-card lg:overflow-hidden">
+          <div className="flex shrink-0 items-baseline justify-between gap-2 border-b px-3 py-2">
+            <div className="min-w-0">
+              <h2 className="text-sm font-semibold">Seminars</h2>
+              <p className="truncate text-xs text-muted-foreground">
+                {dateLabel ? `Showing seminars for ${dateLabel}` : "Select a date to see seminars"}
+              </p>
+            </div>
+            <p className="shrink-0 text-xs font-medium tabular-nums text-muted-foreground">
+              {seminarIds.length} / 3 seminars selected
+            </p>
+          </div>
+          <div className="max-h-52 space-y-1 overflow-y-auto px-3 py-2 lg:max-h-none lg:min-h-0 lg:flex-1">
+            {seminars.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No seminars are scheduled for this date.</p>
+            ) : null}
+            {seminars.map((seminar) => {
+              const checked = seminarIds.includes(seminar.id);
+              const disabled = !checked && seminarIds.length >= 3;
+              return (
+                <label key={seminar.id} className="flex items-start gap-2 rounded-md px-1 py-1 text-sm hover:bg-muted/60">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={checked}
+                    disabled={disabled}
+                    onChange={() => toggleSeminar(seminar.id)}
+                  />
+                  <span className="min-w-0">
+                    <span className="block font-medium leading-tight">{seminar.title}</span>
+                    <span className="block text-xs text-muted-foreground">
+                      {[seminar.startTime, seminar.endTime].filter(Boolean).join("–")}
+                      {seminar.hall ? ` · Hall ${seminar.hall}` : ""}
+                    </span>
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          <div className="shrink-0 space-y-2 border-t bg-card px-3 py-2">
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={sendEmail} onChange={(event) => setSendEmail(event.target.checked)} />
+              Send confirmation email
             </label>
-          );
-        })}
-      </fieldset>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={sendEmail} onChange={(event) => setSendEmail(event.target.checked)} />
-        Send confirmation email
-      </label>
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      <Button type="button" className="h-14 w-full text-base" disabled={!open || submitting || Boolean(duplicate?.duplicate)} onClick={() => void submit()}>
-        {submitting ? "Registering…" : "Register & Check In"}
-      </Button>
+            {error ? <p className="text-sm text-destructive">{error}</p> : null}
+            <Button
+              type="button"
+              className="h-12 w-full text-base lg:h-11"
+              disabled={!open || submitting || Boolean(duplicate?.duplicate)}
+              onClick={() => void submit()}
+            >
+              {submitting ? "Registering…" : "Register & Check In"}
+            </Button>
+          </div>
+        </section>
+      </div>
     </div>
   );
 }
@@ -349,15 +455,17 @@ export function OnSpotRegistrationPage() {
 function Field({
   label,
   required,
+  className,
   children,
 }: {
   label: string;
   required?: boolean;
+  className?: string;
   children: ReactNode;
 }) {
   return (
-    <div className="space-y-1">
-      <Label>
+    <div className={`space-y-0.5 ${className ?? ""}`}>
+      <Label className="text-xs font-medium text-muted-foreground">
         {label}
         {required ? " *" : ""}
       </Label>
@@ -371,17 +479,19 @@ function Choice({
   value,
   options,
   onChange,
+  className,
 }: {
   label: string;
   value: string;
   options: readonly string[];
   onChange: (value: string) => void;
+  className?: string;
 }) {
   return (
-    <div className="space-y-1">
-      <Label>{label} *</Label>
+    <div className={`space-y-0.5 ${className ?? ""}`}>
+      <Label className="text-xs font-medium text-muted-foreground">{label} *</Label>
       <Select value={value || undefined} onValueChange={onChange}>
-        <SelectTrigger>
+        <SelectTrigger className="h-10 lg:h-9">
           <SelectValue placeholder={`Select ${label.toLowerCase()}`} />
         </SelectTrigger>
         <SelectContent>
