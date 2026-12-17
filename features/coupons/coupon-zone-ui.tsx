@@ -1,7 +1,13 @@
 "use client";
 
-import { presentMealDelivery, type CouponDeliveryState } from "@/lib/coupons/delivery-status";
-import type { CouponIssuanceView } from "@/lib/coupons/representatives";
+import {
+  mealDeliveryExplanation,
+  metaCouponErrorMeaning,
+  presentMealDelivery,
+  type CouponDeliveryState,
+} from "@/lib/coupons/delivery-status";
+import type { CouponIssuanceView, CouponMealEvidence } from "@/lib/coupons/representatives";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { FoodZone, FoodZoneFilter } from "@/lib/coupons/food-zone";
 import { foodZoneLabel } from "@/lib/coupons/food-zone";
 import { formatAttendanceDateLabel } from "@/lib/registration-attendance";
@@ -13,8 +19,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Badge } from "@/components/ui/badge";
-
 function mealPresentation(
   issuance: CouponIssuanceView,
   meal: "LUNCH" | "SNACKS"
@@ -25,8 +29,58 @@ function mealPresentation(
     latestStatus: (meal === "LUNCH" ? issuance.lunchLatestStatus : issuance.snacksLatestStatus) ?? null,
     latestKind: (meal === "LUNCH" ? issuance.lunchLatestKind : issuance.snacksLatestKind) ?? null,
     latestError: (meal === "LUNCH" ? issuance.lunchLatestError : issuance.snacksLatestError) ?? null,
-    redeemed: issuance.redemptions.some((redemption) => redemption.meal === meal),
   });
+}
+
+function evidenceFor(issuance: CouponIssuanceView, meal: "LUNCH" | "SNACKS") {
+  return meal === "LUNCH" ? issuance.lunchEvidence : issuance.snacksEvidence;
+}
+
+function when(value: string | null | undefined): string {
+  return value ? `${formatDateTimeKolkata(value)} IST` : "—";
+}
+
+function DeliveryDetails({
+  meal,
+  known,
+  latest,
+  kind,
+  error,
+  evidence,
+}: {
+  meal: string;
+  known: CouponDeliveryState;
+  latest: string | null;
+  kind: string | null;
+  error: string | null;
+  evidence: CouponMealEvidence | null | undefined;
+}) {
+  const explanation = mealDeliveryExplanation(known);
+  const errorMeaning = metaCouponErrorMeaning(evidence?.latestErrorCode);
+  const verified =
+    known === "SENT" || known === "DELIVERED" || known === "READ" ? known : null;
+  const latestWeaker = latest === "FAILED" || latest === "SENDING" || latest === "ACCEPTED";
+  return (
+    <div className="space-y-1 text-xs">
+      <p className="font-medium text-sm">{meal}</p>
+      {explanation ? <p>{explanation}</p> : null}
+      <p>Last dispatch: {when(evidence?.lastDispatchAt)}</p>
+      <p>Sent: {when(evidence?.sentAt)}</p>
+      <p>Delivered: {when(evidence?.deliveredAt)}</p>
+      <p>Read: {when(evidence?.readAt)}</p>
+      <p>Latest attempt: {latest ?? "—"}{kind ? ` (${kind})` : ""}</p>
+      {error ? <p>Failure: {error}</p> : null}
+      {evidence?.latestErrorCode ? (
+        <p>
+          Meta error code: {evidence.latestErrorCode}
+          {errorMeaning ? ` — ${errorMeaning}` : ""}
+        </p>
+      ) : null}
+      {verified && latestWeaker ? (
+        <p>Previous successful status remains {verified.toLowerCase()}.</p>
+      ) : null}
+    </div>
+  );
 }
 
 function RedemptionDot({ active, title }: { active: boolean; title: string }) {
@@ -107,16 +161,38 @@ export function CompactCouponStatus({
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
-        <Badge variant="outline" className="gap-1.5 font-normal" title={lunch.error ?? undefined}>
-          <span className={`h-2 w-2 rounded-full ${lunch.className}`} />
-          Lunch · {lunch.label}
-          {lunch.secondary ? <span className="text-muted-foreground">· {lunch.secondary}</span> : null}
-        </Badge>
-        <Badge variant="outline" className="gap-1.5 font-normal" title={snacks.error ?? undefined}>
-          <span className={`h-2 w-2 rounded-full ${snacks.className}`} />
-          Snacks · {snacks.label}
-          {snacks.secondary ? <span className="text-muted-foreground">· {snacks.secondary}</span> : null}
-        </Badge>
+        {(
+          [
+            ["LUNCH", "Lunch", lunch],
+            ["SNACKS", "Snacks", snacks],
+          ] as const
+        ).map(([meal, title, presentation]) => (
+          <Popover key={meal}>
+            <PopoverTrigger asChild>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-normal"
+              >
+                <span className={`h-2 w-2 rounded-full ${presentation.className}`} />
+                {title} · {presentation.label}
+                {presentation.read ? <span aria-hidden="true">✓✓</span> : null}
+                {presentation.secondary ? (
+                  <span className="text-muted-foreground">· {presentation.secondary}</span>
+                ) : null}
+              </button>
+            </PopoverTrigger>
+            <PopoverContent align="start" className="w-80">
+              <DeliveryDetails
+                meal={title}
+                known={(meal === "LUNCH" ? issuance.lunchStatus : issuance.snacksStatus) as CouponDeliveryState}
+                latest={(meal === "LUNCH" ? issuance.lunchLatestStatus : issuance.snacksLatestStatus) ?? null}
+                kind={(meal === "LUNCH" ? issuance.lunchLatestKind : issuance.snacksLatestKind) ?? null}
+                error={presentation.error}
+                evidence={evidenceFor(issuance, meal)}
+              />
+            </PopoverContent>
+          </Popover>
+        ))}
       </div>
       <div className="flex flex-wrap items-center gap-3 text-muted-foreground">
         <span className="inline-flex items-center gap-1.5" title="Lunch redeemed today">

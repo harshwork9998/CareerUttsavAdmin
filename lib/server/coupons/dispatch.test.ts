@@ -90,7 +90,7 @@ function harness() {
         row.sendClaimedAt < input.staleBefore;
       const allowed =
         input.mode === "resend"
-          ? ["ACCEPTED", "DELIVERED", "SENT", "FAILED"]
+          ? ["ACCEPTED", "DELIVERED", "SENT", "FAILED", "READ"]
           : ["NOT_SENT", "FAILED"];
       if (!stale && (row.deliveryStatus === "SENDING" || !allowed.includes(row.deliveryStatus))) {
         return false;

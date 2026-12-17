@@ -39,6 +39,7 @@ import {
   defaultZoneForRow,
   saveRecipientFoodZone,
 } from "@/features/coupons/coupon-recipient-zone";
+import { couponDeliveryRefetchInterval, retainVisibleEmployeeSelection } from "@/lib/coupons/delivery-status";
 import {
   CompactCouponStatus,
   FoodZoneFilterSelect,
@@ -288,7 +289,7 @@ function UniversityCard({
           </Button>
         </div>
         <p className="text-right text-xs text-muted-foreground">
-          Accepted by WhatsApp is not confirmed delivery. A failed meal can be retried on its own.
+          Processing means WhatsApp accepted the request. Sent, Delivered and Read appear only after WhatsApp confirms them. A failed meal can be retried on its own.
         </p>
         {notice ? <pre className="whitespace-pre-wrap text-right text-xs">{notice}</pre> : null}
       </CardContent>
@@ -334,6 +335,15 @@ export function CouponsView() {
         otherEventRepresentativeCount: number;
       };
     },
+    refetchInterval: (query) =>
+      couponDeliveryRefetchInterval(
+        (query.state.data?.cards ?? []).flatMap((card) =>
+          card.representatives.flatMap((row) =>
+            row.issuance ? [row.issuance.lunchStatus, row.issuance.snacksStatus] : []
+          )
+        )
+      ),
+    refetchIntervalInBackground: false,
   });
 
   const employees = useQuery({
@@ -352,6 +362,13 @@ export function CouponsView() {
         };
       };
     },
+    refetchInterval: (query) =>
+      couponDeliveryRefetchInterval(
+        (query.state.data?.employees ?? []).flatMap((row) =>
+          row.issuance ? [row.issuance.lunchStatus, row.issuance.snacksStatus] : []
+        )
+      ),
+    refetchIntervalInBackground: false,
   });
 
   const employeeRows = employees.data?.employees ?? [];
@@ -361,7 +378,7 @@ export function CouponsView() {
   const allEmployeeIds = rows.map((row) => row.id);
 
   useEffect(() => {
-    setSelectedEmployees((current) => current.filter((id) => allEmployeeIds.includes(id)));
+    setSelectedEmployees((current) => retainVisibleEmployeeSelection(current, allEmployeeIds));
   }, [search, groupView, allEmployeeIds.join(",")]);
 
   const visibleSelectedIds = selectedEmployees.filter((id) => allEmployeeIds.includes(id));
@@ -921,7 +938,7 @@ export function CouponsView() {
                 </Button>
               </div>
               <p className="text-right text-xs text-muted-foreground">
-                Accepted by WhatsApp is not confirmed delivery. Resend uses the original coupon.
+                Processing means WhatsApp accepted the request. Sent, Delivered and Read appear only after WhatsApp confirms them. Resend uses the original coupon.
               </p>
               {employeeNotice ? (
                 <pre className="whitespace-pre-wrap text-right text-xs">{employeeNotice}</pre>

@@ -3,6 +3,7 @@ import { foodZoneLabel } from "@/lib/coupons/food-zone";
 import { COUPON_REDEMPTION_SERVING_SLOT } from "@/lib/coupons/redemption-serving";
 import type {
   CouponIssuanceView,
+  CouponMealEvidence,
   CouponRedemptionView,
   RecipientDirectoryMeta,
 } from "@/lib/coupons/representatives";
@@ -11,12 +12,33 @@ import { CURRENT_EVENT_ID } from "@/lib/current-events";
 import { attendanceDateKey, istCalendarDate } from "@/lib/registration-attendance";
 import { prisma } from "@/lib/server/prisma";
 
+type AttemptRow = {
+  status: string;
+  dispatchKind: string | null;
+  lastError: string | null;
+  metaErrorCode: string | null;
+  acceptedAt: Date | null;
+  sentAt: Date | null;
+  deliveredAt: Date | null;
+  readAt: Date | null;
+  failedAt: Date | null;
+  sendClaimedAt: Date | null;
+  createdAt: Date;
+};
+
 type CouponRow = {
   mealType: string;
   deliveryStatus: string;
   dispatchKind: string | null;
   lastError: string | null;
-  attempts: { status: string; dispatchKind: string | null; lastError: string | null }[];
+  metaErrorCode: string | null;
+  acceptedAt: Date | null;
+  sentAt: Date | null;
+  deliveredAt: Date | null;
+  readAt: Date | null;
+  failedAt: Date | null;
+  sendClaimedAt: Date | null;
+  attempts: AttemptRow[];
   redemptions: {
     redeemedOn: Date;
     redeemedAt: Date;
@@ -51,9 +73,31 @@ function issuanceFromCoupons(
     value === "ACCEPTED" ||
     value === "DELIVERED" ||
     value === "FAILED" ||
-    value === "SENT"
+    value === "SENT" ||
+    value === "READ"
       ? value
       : "NOT_SENT";
+  const iso = (value: Date | null | undefined) => value?.toISOString() ?? null;
+  const evidenceOf = (coupon: CouponRow | undefined): CouponMealEvidence | null => {
+    if (!coupon) return null;
+    const latest = coupon.attempts[0];
+    const oldest = (pick: (attempt: AttemptRow) => Date | null) => {
+      const matches = coupon.attempts.filter((attempt) => pick(attempt));
+      return matches.length > 0 ? pick(matches[matches.length - 1]!) : null;
+    };
+    const sentAt = oldest((attempt) => attempt.sentAt) ?? coupon.sentAt;
+    const deliveredAt = oldest((attempt) => attempt.deliveredAt) ?? coupon.deliveredAt;
+    const readAt = oldest((attempt) => attempt.readAt) ?? coupon.readAt;
+    return {
+      acceptedAt: iso(latest?.acceptedAt ?? coupon.acceptedAt),
+      sentAt: iso(sentAt),
+      deliveredAt: iso(deliveredAt),
+      readAt: iso(readAt),
+      failedAt: iso(latest?.failedAt ?? coupon.failedAt),
+      lastDispatchAt: iso(latest?.sendClaimedAt ?? latest?.createdAt ?? coupon.sendClaimedAt),
+      latestErrorCode: latest?.metaErrorCode ?? coupon.metaErrorCode ?? null,
+    };
+  };
   const latestOf = (coupon: CouponRow | undefined) => {
     const latest = coupon?.attempts[0];
     return {
@@ -103,6 +147,8 @@ function issuanceFromCoupons(
     snacksLatestKind: snacksLatest.kind,
     lunchLatestError: lunchLatest.error,
     snacksLatestError: snacksLatest.error,
+    lunchEvidence: evidenceOf(lunch),
+    snacksEvidence: evidenceOf(snacks),
     lunchRedeemedToday: redemptions.some(
       (row) => row.meal === "LUNCH" && row.redemptionDate === today
     ),
@@ -137,10 +183,29 @@ const couponInclude = {
     deliveryStatus: true,
     dispatchKind: true,
     lastError: true,
+    metaErrorCode: true,
+    acceptedAt: true,
+    sentAt: true,
+    deliveredAt: true,
+    readAt: true,
+    failedAt: true,
+    sendClaimedAt: true,
     attempts: {
       orderBy: { createdAt: "desc" as const },
-      take: 1,
-      select: { status: true, dispatchKind: true, lastError: true },
+      take: 8,
+      select: {
+        status: true,
+        dispatchKind: true,
+        lastError: true,
+        metaErrorCode: true,
+        acceptedAt: true,
+        sentAt: true,
+        deliveredAt: true,
+        readAt: true,
+        failedAt: true,
+        sendClaimedAt: true,
+        createdAt: true,
+      },
     },
     redemptions: {
       select: {

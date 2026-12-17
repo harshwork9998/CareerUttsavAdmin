@@ -76,7 +76,7 @@ export type CouponDispatchDeps = {
 };
 
 const SEND_STATUSES = new Set(["NOT_SENT", "FAILED"]);
-const RESEND_STATUSES = new Set(["ACCEPTED", "DELIVERED", "SENT", "FAILED"]);
+const RESEND_STATUSES = new Set(["ACCEPTED", "DELIVERED", "SENT", "FAILED", "READ"]);
 
 function mealTypeOf(meal: "LUNCH" | "SNACKS"): FoodCouponType {
   return meal === "LUNCH" ? "lunch" : "snacks";

@@ -8,11 +8,14 @@ import {
 
 describe("food coupon delivery status", () => {
   it("keeps API acceptance distinct from confirmed delivery", () => {
-    expect(couponStatusAfterWebhook("SENDING", "sent")).toBe("ACCEPTED");
+    expect(couponStatusAfterWebhook("SENDING", "sent")).toBe("SENT");
+    expect(couponStatusAfterWebhook("ACCEPTED", "sent")).toBe("SENT");
     expect(couponStatusAfterWebhook("ACCEPTED", "delivered")).toBe("DELIVERED");
-    expect(couponStatusAfterWebhook("ACCEPTED", "read")).toBe("DELIVERED");
-    expect(couponStatusAfterWebhook("ACCEPTED", "sent")).toBeNull();
+    expect(couponStatusAfterWebhook("ACCEPTED", "read")).toBe("READ");
+    expect(couponStatusAfterWebhook("DELIVERED", "sent")).toBeNull();
     expect(couponStatusAfterWebhook("DELIVERED", "failed")).toBeNull();
+    expect(couponStatusAfterWebhook("READ", "delivered")).toBeNull();
+    expect(couponStatusAfterWebhook("SENT", "failed")).toBe("FAILED");
     expect(couponStatusAfterWebhook("ACCEPTED", "failed")).toBe("FAILED");
   });
 });

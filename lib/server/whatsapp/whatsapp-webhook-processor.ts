@@ -324,18 +324,22 @@ export async function processVerifiedWhatsAppWebhook(rawBody: string): Promise<v
 
   const statuses = extractNormalizedWhatsAppStatuses(payload);
   for (const status of statuses) {
-    void applyCampaignDeliveryStatus(status).catch((error: unknown) => {
+    try {
+      await applyCampaignDeliveryStatus(status);
+    } catch (error) {
       console.warn(
         "[whatsapp-campaign] delivery update failed",
         error instanceof Error ? error.message : "unknown"
       );
-    });
-    void applyCouponDeliveryStatus(status).catch((error: unknown) => {
+    }
+    try {
+      await applyCouponDeliveryStatus(status);
+    } catch (error) {
       console.warn(
         "[food-coupon] delivery update failed",
         error instanceof Error ? error.message : "unknown"
       );
-    });
+    }
     safeLogWhatsAppDeliveryStatus(status);
   }
 }

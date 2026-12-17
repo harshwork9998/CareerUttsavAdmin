@@ -29,7 +29,7 @@ export type IssuedCouponPair = {
   institution: string;
   lunchToken: string;
   snacksToken: string;
-  deliveryStatus: "NOT_SENT" | "SENDING" | "ACCEPTED" | "DELIVERED" | "FAILED" | "SENT";
+  deliveryStatus: "NOT_SENT" | "SENDING" | "ACCEPTED" | "DELIVERED" | "FAILED" | "SENT" | "READ";
 };
 
 export type CouponIssueFailure = {
@@ -40,7 +40,7 @@ export type CouponIssueFailure = {
 type StoredCoupon = {
   mealType: "LUNCH" | "SNACKS";
   token: string;
-  deliveryStatus: "NOT_SENT" | "SENDING" | "ACCEPTED" | "DELIVERED" | "FAILED" | "SENT";
+  deliveryStatus: "NOT_SENT" | "SENDING" | "ACCEPTED" | "DELIVERED" | "FAILED" | "SENT" | "READ";
   revokedAt: Date | null;
 };
 

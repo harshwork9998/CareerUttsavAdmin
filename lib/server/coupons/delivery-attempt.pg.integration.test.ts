@@ -421,16 +421,14 @@ describePg("coupon delivery attempts", () => {
         latestStatus: harshView!.lunchLatestStatus ?? null,
         latestKind: harshView!.lunchLatestKind ?? null,
         latestError: harshView!.lunchLatestError ?? null,
-        redeemed: harshView!.redemptions.some((row) => row.meal === "LUNCH"),
       })
-    ).toMatchObject({ label: "Redeemed", secondary: "Last attempt failed" });
+    ).toMatchObject({ label: "Failed", secondary: null });
     expect(
       presentMealDelivery({
         knownStatus: swayamView!.lunchStatus,
         latestStatus: swayamView!.lunchLatestStatus ?? null,
         latestKind: swayamView!.lunchLatestKind ?? null,
         latestError: swayamView!.lunchLatestError ?? null,
-        redeemed: swayamView!.redemptions.some((row) => row.meal === "LUNCH"),
       })
     ).toMatchObject({ label: "Failed", secondary: null });
     expect(
@@ -439,12 +437,136 @@ describePg("coupon delivery attempts", () => {
         latestStatus: deliveredView!.lunchLatestStatus ?? null,
         latestKind: deliveredView!.lunchLatestKind ?? null,
         latestError: deliveredView!.lunchLatestError ?? null,
-        redeemed: false,
       })
     ).toMatchObject({ label: "Delivered", secondary: null });
     expect((await lunchOf(harsh)).deliveredAt).toBeNull();
     expect((await lunchOf(harsh)).deliveryStatus).toBe("FAILED");
+    expect(harshView?.redemptions.some((row) => row.meal === "LUNCH")).toBe(true);
     expect((await lunchOf(swayam)).deliveryStatus).toBe("FAILED");
     expect((await lunchOf(delivered)).deliveryStatus).toBe("DELIVERED");
+  });
+
+  it("keeps lunch and snacks independent and records sent, delivered, read, and failure codes", async () => {
+    const mobile = "9000001110";
+    await seed(mobile, "Status Ladder", "tok-1110");
+    const ids = new Map<string, string>();
+    await dispatchCouponMessages([target(mobile, "Status Ladder")], "send", EVENT, deps({ messageIds: ids }));
+    const lunchId = ids.get("lunch")!;
+    const snacksId = ids.get("snacks")!;
+    await applyCouponDeliveryStatus({ messageId: lunchId, status: "sent", timestamp: "1760000000" });
+    let lunch = await lunchOf(mobile);
+    expect(lunch.deliveryStatus).toBe("SENT");
+    expect(lunch.token).toBe("tok-1110-lunch");
+    const snacks = await prisma.coupon.findFirstOrThrow({
+      where: { recipient: { eventId: EVENT, mobileLast10: mobile }, mealType: "SNACKS" },
+    });
+    expect(snacks.deliveryStatus).toBe("ACCEPTED");
+    expect(snacks.token).toBe("tok-1110-snacks");
+    await applyCouponDeliveryStatus({ messageId: lunchId, status: "sent", timestamp: "1760000001" });
+    await applyCouponDeliveryStatus({ messageId: lunchId, status: "delivered", timestamp: "1760000002" });
+    await applyCouponDeliveryStatus({ messageId: lunchId, status: "sent", timestamp: "1760000000" });
+    lunch = await lunchOf(mobile);
+    expect(lunch.deliveryStatus).toBe("DELIVERED");
+    expect(lunch.sentAt).not.toBeNull();
+    const deliveredAt = lunch.deliveredAt?.toISOString();
+    await applyCouponDeliveryStatus({ messageId: lunchId, status: "read", timestamp: "1760000003" });
+    await applyCouponDeliveryStatus({ messageId: lunchId, status: "delivered", timestamp: "1760000002" });
+    lunch = await lunchOf(mobile);
+    expect(lunch.deliveryStatus).toBe("READ");
+    expect(lunch.readAt).not.toBeNull();
+    expect(lunch.deliveredAt?.toISOString()).toBe(deliveredAt);
+    expect(lunch.token).toBe("tok-1110-lunch");
+    const second = new Map<string, string>();
+    await dispatchCouponMessages(
+      [target(mobile, "Status Ladder")],
+      "resend",
+      EVENT,
+      deps({ messageIds: second })
+    );
+    await applyCouponDeliveryStatus({
+      messageId: second.get("lunch")!,
+      status: "failed",
+      deliveryErrors: [{ deliveryErrorCode: 131026, deliveryErrorMessage: "Message undeliverable" }],
+    });
+    lunch = await lunchOf(mobile);
+    expect(lunch.deliveryStatus).toBe("READ");
+    expect(lunch.readAt).not.toBeNull();
+    expect(lunch.token).toBe("tok-1110-lunch");
+    const failed = lunch.attempts.find((attempt) => attempt.metaMessageId === second.get("lunch"));
+    expect(failed?.status).toBe("FAILED");
+    expect(failed?.metaErrorCode).toBe("131026");
+    expect(failed?.lastError).toBe("Message undeliverable");
+    expect(await prisma.coupon.findFirstOrThrow({
+      where: { recipient: { eventId: EVENT, mobileLast10: mobile }, mealType: "SNACKS" },
+    })).toMatchObject({ deliveryStatus: "ACCEPTED", token: "tok-1110-snacks" });
+  });
+
+  it("applies a sent webhook that arrives while the message id is being saved", async () => {
+    const mobile = "9000001111";
+    await seed(mobile, "Webhook Race", "tok-1111");
+    const issued = await issueCouponPairs(EVENT, [target(mobile, "Webhook Race")]);
+    const recipient = await prisma.couponRecipient.findUniqueOrThrow({
+      where: { eventId_mobileLast10: { eventId: EVENT, mobileLast10: mobile } },
+      include: { coupons: true },
+    });
+    const lunch = recipient.coupons.find((coupon) => coupon.mealType === "LUNCH");
+    expect(lunch?.token).toBe("tok-1111-lunch");
+    expect(issued.issued[0]?.mobileLast10).toBe(mobile);
+    const now = new Date();
+    const claimed = await claimCouponSend({
+      couponId: lunch!.id,
+      mode: "send",
+      now,
+      staleBefore: new Date(now.getTime() - 60_000),
+      dispatchKind: "initial",
+    });
+    expect(claimed).toBe(true);
+    const messageId = `wamid-race-${lunch!.id}`;
+    const pending = applyCouponDeliveryStatus({
+      messageId,
+      status: "sent",
+      timestamp: "1760000100",
+      recipientId: `91${mobile}`,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    expect(await markCouponAccepted(lunch!.id, messageId, new Date(), now)).toBe(true);
+    expect(await pending).toBe(true);
+    const saved = await lunchOf(mobile);
+    expect(saved.token).toBe("tok-1111-lunch");
+    expect(saved.attempts.some((attempt) => attempt.metaMessageId === messageId && attempt.status === "SENT")).toBe(true);
+    expect(saved.deliveryStatus).toBe("SENT");
+  });
+
+  it("does not delay an unmatched status for a different recipient", async () => {
+    const mobile = "9000001112";
+    await seed(mobile, "Webhook Other", "tok-1112");
+    await issueCouponPairs(EVENT, [target(mobile, "Webhook Other")]);
+    const recipient = await prisma.couponRecipient.findUniqueOrThrow({
+      where: { eventId_mobileLast10: { eventId: EVENT, mobileLast10: mobile } },
+      include: { coupons: true },
+    });
+    const lunch = recipient.coupons.find((coupon) => coupon.mealType === "LUNCH");
+    const now = new Date();
+    expect(
+      await claimCouponSend({
+        couponId: lunch!.id,
+        mode: "send",
+        now,
+        staleBefore: new Date(now.getTime() - 60_000),
+        dispatchKind: "initial",
+      })
+    ).toBe(true);
+    const started = Date.now();
+    const applied = await applyCouponDeliveryStatus({
+      messageId: "wamid-unrelated-status",
+      status: "delivered",
+      timestamp: "1760000200",
+      recipientId: "919111111111",
+    });
+    expect(applied).toBe(false);
+    expect(Date.now() - started).toBeLessThan(1000);
+    const saved = await lunchOf(mobile);
+    expect(saved.deliveryStatus).toBe("SENDING");
+    expect(saved.token).toBe("tok-1112-lunch");
   });
 });

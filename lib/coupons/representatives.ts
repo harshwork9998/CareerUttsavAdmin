@@ -10,7 +10,18 @@ export type CouponMealStatus =
   | "ACCEPTED"
   | "DELIVERED"
   | "FAILED"
-  | "SENT";
+  | "SENT"
+  | "READ";
+
+export type CouponMealEvidence = {
+  acceptedAt: string | null;
+  sentAt: string | null;
+  deliveredAt: string | null;
+  readAt: string | null;
+  failedAt: string | null;
+  lastDispatchAt: string | null;
+  latestErrorCode: string | null;
+};
 
 export type CouponRedemptionView = {
   meal: "LUNCH" | "SNACKS";
@@ -36,6 +47,8 @@ export type CouponIssuanceView = {
   snacksLatestKind?: string | null;
   lunchLatestError?: string | null;
   snacksLatestError?: string | null;
+  lunchEvidence?: CouponMealEvidence | null;
+  snacksEvidence?: CouponMealEvidence | null;
   lunchRedeemedToday: boolean;
   snacksRedeemedToday: boolean;
   refreshmentMorningRedeemedToday: boolean;

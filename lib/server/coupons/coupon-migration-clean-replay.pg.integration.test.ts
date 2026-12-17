@@ -59,17 +59,17 @@ describeReplay("coupon migration clean replay (PostgreSQL)", () => {
     await client?.end();
   });
 
-  it("has 38 applied migrations with ledger checksums matching all migration files", async () => {
+  it("has 39 applied migrations with ledger checksums matching all migration files", async () => {
     const applied = await client.query<{ n: number }>(
       `SELECT COUNT(*)::int AS n FROM _prisma_migrations WHERE finished_at IS NOT NULL`
     );
-    expect(applied.rows[0]?.n).toBe(38);
+    expect(applied.rows[0]?.n).toBe(39);
 
     const dirs = readdirSync(join(process.cwd(), "prisma/migrations"), { withFileTypes: true })
       .filter((d) => d.isDirectory())
       .map((d) => d.name)
       .sort();
-    expect(dirs.length).toBe(38);
+    expect(dirs.length).toBe(39);
 
     for (const name of dirs) {
       const sql = readFileSync(join(process.cwd(), "prisma/migrations", name, "migration.sql"), "utf8");
@@ -80,6 +80,61 @@ describeReplay("coupon migration clean replay (PostgreSQL)", () => {
       );
       expect(row.rows[0]?.checksum, name).toBe(expected);
     }
+  });
+
+  it("adds read evidence without rewriting historical ACCEPTED rows", async () => {
+    const sql = readFileSync(
+      join(
+        process.cwd(),
+        "prisma/migrations/20261217130000_coupon_delivery_read_evidence/migration.sql"
+      ),
+      "utf8"
+    );
+    expect(sql).toContain("Existing ACCEPTED rows stay ACCEPTED");
+    expect(sql).not.toMatch(/UPDATE\s+"/i);
+    expect(sql).not.toMatch(/SET\s+"deliveryStatus"/i);
+
+    const applied = await client.query<{ migration_name: string }>(
+      `SELECT migration_name FROM _prisma_migrations
+       WHERE migration_name = '20261217130000_coupon_delivery_read_evidence'
+         AND finished_at IS NOT NULL`
+    );
+    expect(applied.rows).toHaveLength(1);
+
+    const columns = await client.query<{ table_name: string; column_name: string; column_default: string | null }>(
+      `SELECT table_name, column_name, column_default
+       FROM information_schema.columns
+       WHERE table_schema = 'public'
+         AND table_name IN ('coupons', 'coupon_delivery_attempts')
+         AND column_name IN ('sentAt', 'readAt', 'metaErrorCode')
+       ORDER BY table_name, column_name`
+    );
+    expect(columns.rows.map((row) => `${row.table_name}.${row.column_name}`)).toEqual([
+      "coupon_delivery_attempts.metaErrorCode",
+      "coupon_delivery_attempts.readAt",
+      "coupon_delivery_attempts.sentAt",
+      "coupons.metaErrorCode",
+      "coupons.readAt",
+      "coupons.sentAt",
+    ]);
+    expect(columns.rows.every((row) => row.column_default == null)).toBe(true);
+
+    const fixture = await client.query<{
+      status: string;
+      sentAt: Date | null;
+      readAt: Date | null;
+      metaErrorCode: string | null;
+      deliveredAt: Date | null;
+    }>(
+      `SELECT "deliveryStatus"::text AS status, "sentAt", "readAt", "metaErrorCode", "deliveredAt"
+       FROM coupons WHERE id = $1`,
+      ["replay-fixture-coupon-lunch-001"]
+    );
+    expect(fixture.rows[0]?.status).toBe("NOT_SENT");
+    expect(fixture.rows[0]?.sentAt).toBeNull();
+    expect(fixture.rows[0]?.readAt).toBeNull();
+    expect(fixture.rows[0]?.metaErrorCode).toBeNull();
+    expect(fixture.rows[0]?.deliveredAt).toBeNull();
   });
 
   it("preserves historical redemption rows, tokens and timestamps after migrations", async () => {

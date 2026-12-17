@@ -627,6 +627,7 @@ enum CouponDeliveryStatus {
   DELIVERED
   FAILED
   SENT
+  READ
 }
 
 enum CouponRedemptionServingSlot {
@@ -998,9 +999,12 @@ model Coupon {
   dispatchKind   String?
   sendClaimedAt  DateTime?
   acceptedAt     DateTime?
+  sentAt         DateTime?
   deliveredAt    DateTime?
+  readAt         DateTime?
   failedAt       DateTime?
   lastError      String?
+  metaErrorCode  String?
   revokedAt      DateTime?
   issuedAt       DateTime             @default(now())
   /// In-flight Send/Resend lock. Distinct from the known deliveryStatus.
@@ -1022,9 +1026,12 @@ model CouponDeliveryAttempt {
   status        CouponDeliveryStatus
   sendClaimedAt DateTime?
   acceptedAt    DateTime?
+  sentAt        DateTime?
   deliveredAt   DateTime?
+  readAt        DateTime?
   failedAt      DateTime?
   lastError     String?
+  metaErrorCode String?
   createdAt     DateTime             @default(now())
 
   @@index([couponId, createdAt])
