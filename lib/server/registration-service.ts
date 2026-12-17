@@ -25,6 +25,7 @@ import { registrationAttributionFromResolved } from "@/lib/lead-attribution/snap
 import { resolveActiveLeadAttribution } from "@/lib/lead-attribution/resolve";
 import type { RegistrationAttributionSnapshot } from "@/lib/lead-attribution/snapshot";
 import type { RegistrationSource } from "@/lib/registration-source";
+import type { Event } from "@/types";
 import {
   finalizeRegistrationAttempts,
   getRegistrationAttempt,
@@ -278,6 +279,8 @@ export type StudentRegistrationCreateOptions = {
     suppressEmail: boolean;
     attribution: RegistrationAttributionSnapshot | null;
     bulkImportId: string;
+    /** Already loaded for this batch. Avoids reading the full event catalog per student. */
+    catalogEvent?: Event;
   };
 };
 
@@ -325,7 +328,12 @@ export async function createStudentRegistration(
     };
   }
 
-  const events = await listEventsForApi();
+  const suppliedEvent = options.bulkImport?.catalogEvent;
+  const requestedEventId = body.eventId?.trim() ?? "";
+  const events =
+    suppliedEvent && suppliedEvent.id === requestedEventId
+      ? [suppliedEvent]
+      : await listEventsForApi();
   let validated: { data: CreateStudentRegistrationInput };
   if (options.bulkImport) {
     const eventId = body.eventId?.trim() ?? "";

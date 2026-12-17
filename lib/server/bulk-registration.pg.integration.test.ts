@@ -35,6 +35,7 @@ import {
   processBulkImportBatch,
   startBulkImport,
 } from "@/lib/server/bulk-registration-service";
+import type { BulkImportProgress } from "@/lib/bulk-registration/types";
 import type { Event } from "@/types";
 
 process.env.REGISTRATION_PERSISTENCE = "prisma";
@@ -44,6 +45,64 @@ const disposable =
   /career_uttsav_batch1_test/.test(databaseUrl) &&
   /(127\.0\.0\.1|localhost)/.test(databaseUrl);
 const describePg = disposable ? describe : describe.skip;
+const BULK_EVENT_ID = "evt-bulk-pg";
+
+/** Keeps multi-thousand imports off evt-001, which other PostgreSQL tests reconcile in parallel. */
+async function ensureIsolatedBulkEvent(): Promise<void> {
+  const source = await prisma.event.findUnique({
+    where: { id: "evt-001" },
+    include: { seminars: { orderBy: { id: "asc" } } },
+  });
+  if (!source || source.seminars.length === 0) {
+    throw new Error("Disposable database is missing evt-001 seminars.");
+  }
+  await prisma.event.upsert({
+    where: { id: BULK_EVENT_ID },
+    create: {
+      id: BULK_EVENT_ID,
+      title: `${source.title} bulk import`,
+      slug: "bulk-pg-disposable",
+      description: source.description,
+      shortDescription: source.shortDescription,
+      status: source.status,
+      venue: source.venue,
+      address: source.address,
+      city: source.city,
+      state: source.state,
+      pincode: source.pincode,
+      startDate: source.startDate,
+      endDate: source.endDate,
+      startTime: source.startTime,
+      endTime: source.endTime,
+      hallCount: source.hallCount,
+      registrationDeadline: source.registrationDeadline,
+      maxCapacity: Math.max(source.maxCapacity, 20000),
+      registrationCount: 0,
+      checkInCount: 0,
+      bannerImage: source.bannerImage,
+      isFeatured: false,
+      tags: source.tags,
+      createdBy: source.createdBy,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    },
+    update: { maxCapacity: Math.max(source.maxCapacity, 20000), updatedAt: new Date() },
+  });
+  const seminarCount = await prisma.seminar.count({ where: { eventId: BULK_EVENT_ID } });
+  if (seminarCount > 0) return;
+  await prisma.seminar.createMany({
+    data: source.seminars.map((seminar, index) => ({
+      id: `sem-bulk-pg-${index}`,
+      eventId: BULK_EVENT_ID,
+      title: seminar.title,
+      date: seminar.date,
+      startTime: seminar.startTime,
+      endTime: seminar.endTime,
+      panelistSlots: seminar.panelistSlots,
+      hall: seminar.hall,
+    })),
+  });
+}
 
 function workbookFor(current: Event, rows: Array<Record<string, string>>): Promise<Buffer> {
   return buildBulkRegistrationTemplate(current).then((template) => {
@@ -87,11 +146,10 @@ describePg("bulk student registration (PostgreSQL)", () => {
       await client.end();
     }
 
+    await ensureIsolatedBulkEvent();
     const events = await listEventsForApi();
-    const found =
-      events.find((item) => item.id === "evt-001" && item.seminars.length > 0) ??
-      events.find((item) => item.seminars.length > 0);
-    if (!found) throw new Error("Disposable database has no event with seminars.");
+    const found = events.find((item) => item.id === BULK_EVENT_ID && item.seminars.length > 0);
+    if (!found) throw new Error("Disposable database has no isolated bulk-import event.");
     event = found;
     const admin = await prisma.adminUser.findFirst({
       where: { status: "Active", role: { in: ["user", "superuser"] } },
@@ -135,7 +193,7 @@ describePg("bulk student registration (PostgreSQL)", () => {
     if (importIds.length > 0) {
       await prisma.bulkRegistrationImport.deleteMany({ where: { id: { in: importIds } } });
     }
-  }, 120000);
+  }, 300000);
 
   function row(index: number, patch: Record<string, string> = {}): Record<string, string> {
     const columns = bulkSeminarColumns(event.seminars);
@@ -157,6 +215,36 @@ describePg("bulk student registration (PostgreSQL)", () => {
     return { ...values, ...patch };
   }
 
+  async function drainImport(progress: BulkImportProgress, label?: string) {
+    const startedAt = Date.now();
+    let current = progress;
+    let batches = 0;
+    let slowestBatchMs = 0;
+    while (current.pendingCount > 0 && current.status !== "COMPLETED") {
+      const batchStarted = Date.now();
+      const next = await processBulkImportBatch(current.id);
+      slowestBatchMs = Math.max(slowestBatchMs, Date.now() - batchStarted);
+      expect(next.ok).toBe(true);
+      if (!next.ok) throw new Error(next.error);
+      expect(next.progress.successCount - current.successCount).toBeLessThanOrEqual(8);
+      current = next.progress;
+      batches += 1;
+      if (batches > 8000) throw new Error("Import did not finish.");
+    }
+    if (label) {
+      console.log(
+        JSON.stringify({
+          label,
+          students: current.successCount,
+          batches,
+          totalMs: Date.now() - startedAt,
+          slowestBatchMs,
+        })
+      );
+    }
+    return current;
+  }
+
   async function importRows(rows: Array<Record<string, string>>, sendEmail = false) {
     const bytes = await workbookFor(event, rows);
     const started = await startBulkImport({
@@ -170,16 +258,7 @@ describePg("bulk student registration (PostgreSQL)", () => {
     expect(started.ok).toBe(true);
     if (!started.ok) throw new Error(started.error);
     importIds.push(started.progress.id);
-    let progress = started.progress;
-    let guard = 0;
-    while (progress.status !== "COMPLETED" && progress.pendingCount > 0 && guard < 200) {
-      const next = await processBulkImportBatch(progress.id);
-      expect(next.ok).toBe(true);
-      if (!next.ok) throw new Error(next.error);
-      progress = next.progress;
-      guard += 1;
-    }
-    return progress;
+    return drainImport(started.progress);
   }
 
   it("previews without writing registrations", async () => {
@@ -238,7 +317,7 @@ describePg("bulk student registration (PostgreSQL)", () => {
       select: { registrationCount: true },
     });
     expect(counted?.registrationCount).toBeGreaterThanOrEqual(registrationCountBefore + 3);
-  });
+  }, 60_000);
 
   it("sends email only for an explicit opt-in with an address", async () => {
     sendStudentWelcomeEmail.mockClear();
@@ -254,7 +333,7 @@ describePg("bulk student registration (PostgreSQL)", () => {
     const again = await processBulkImportBatch(progress.id);
     expect(again.ok).toBe(true);
     expect(sendStudentWelcomeEmail).toHaveBeenCalledTimes(1);
-  });
+  }, 60_000);
 
   it("rejects an existing mobile and completes an open partial", async () => {
     const progress = await importRows([row(30)]);
@@ -278,7 +357,7 @@ describePg("bulk student registration (PostgreSQL)", () => {
     const stored = await prisma.registrationAttempt.findUnique({ where: { id: attempt.id } });
     expect(stored?.status).toBe("COMPLETED");
     expect(stored?.completedRegistrationId).toBeTruthy();
-  });
+  }, 60_000);
 
   it("imports 500 students in batches of 50 and can resume", async () => {
     const rows = Array.from({ length: 500 }, (_, index) => row(1000 + index));
@@ -294,18 +373,11 @@ describePg("bulk student registration (PostgreSQL)", () => {
     expect(started.ok).toBe(true);
     if (!started.ok) throw new Error(started.error);
     importIds.push(started.progress.id);
-    expect(started.progress.successCount).toBeLessThanOrEqual(50);
-    expect(started.progress.pendingCount).toBeGreaterThan(0);
+    expect(started.progress.successCount).toBe(0);
+    expect(started.progress.pendingCount).toBe(500);
+    expect(started.progress.validRows).toBe(500);
 
-    let progress = started.progress;
-    let guard = 0;
-    while (progress.pendingCount > 0 && guard < 30) {
-      const next = await processBulkImportBatch(progress.id);
-      expect(next.ok).toBe(true);
-      if (!next.ok) throw new Error(next.error);
-      progress = next.progress;
-      guard += 1;
-    }
+    const progress = await drainImport(started.progress, "500");
     expect(progress.status).toBe("COMPLETED");
     expect(progress.successCount).toBe(500);
     expect(await prisma.registration.count({ where: { bulkImportId: progress.id } })).toBe(500);
@@ -421,7 +493,7 @@ describePg("bulk student registration (PostgreSQL)", () => {
     if (!created.ok) throw new Error(JSON.stringify(created.error));
     if (created.registration.kind !== "student") throw new Error("create");
 
-    const resumed = await processBulkImportBatch(importId, { staleMs: 0 });
+    const resumed = await processBulkImportBatch(importId);
     expect(resumed.ok).toBe(true);
     if (!resumed.ok) throw new Error(resumed.error);
     expect(resumed.progress.successCount).toBe(1);
@@ -613,9 +685,13 @@ describePg("bulk student registration (PostgreSQL)", () => {
       processBulkImportBatch(started.progress.id),
       processBulkImportBatch(started.progress.id),
     ]);
-    let pending = started.progress.pendingCount;
+    let pending = (
+      await prisma.bulkRegistrationImportRow.count({
+        where: { importId: started.progress.id, status: { in: ["PENDING", "PROCESSING"] } },
+      })
+    );
     let guard = 0;
-    while (pending > 0 && guard < 10) {
+    while (pending > 0 && guard < 40) {
       const next = await processBulkImportBatch(started.progress.id);
       if (!next.ok) throw new Error(next.error);
       pending = next.progress.pendingCount;
@@ -623,5 +699,137 @@ describePg("bulk student registration (PostgreSQL)", () => {
     }
     const count = await prisma.registration.count({ where: { bulkImportId: started.progress.id } });
     expect(count).toBe(60);
+    const phonesForImport = await prisma.registration.findMany({
+      where: { bulkImportId: started.progress.id },
+      select: { phoneLast10: true },
+    });
+    expect(new Set(phonesForImport.map((item) => item.phoneLast10)).size).toBe(60);
+  }, 180000);
+
+  it("stops at the time budget and resumes without duplicating committed students", async () => {
+    const rows = Array.from({ length: 12 }, (_, index) => row(4000 + index));
+    const bytes = await workbookFor(event, rows);
+    const started = await startBulkImport({
+      eventId: event.id,
+      fileName: `bulk-budget-${base}.xlsx`,
+      bytes,
+      defaults: null,
+      sendEmail: false,
+      createdById: adminId,
+    });
+    expect(started.ok).toBe(true);
+    if (!started.ok) throw new Error(started.error);
+    importIds.push(started.progress.id);
+
+    const stopped = await processBulkImportBatch(started.progress.id, { budgetMs: 0 });
+    expect(stopped.ok).toBe(true);
+    if (!stopped.ok) throw new Error(stopped.error);
+    expect(stopped.progress.successCount).toBe(0);
+    expect(stopped.progress.pendingCount).toBe(12);
+
+    const partial = await processBulkImportBatch(started.progress.id, { maxRows: 2, budgetMs: 60_000 });
+    expect(partial.ok).toBe(true);
+    if (!partial.ok) throw new Error(partial.error);
+    expect(partial.progress.successCount).toBe(2);
+    expect(partial.progress.pendingCount).toBe(10);
+
+    const finished = await drainImport(partial.progress, "resume-after-timeout");
+    expect(finished.successCount).toBe(12);
+    expect(await prisma.registration.count({ where: { bulkImportId: started.progress.id } })).toBe(12);
+  }, 180000);
+
+  it("does not start a second batch while one continuation holds the import", async () => {
+    const rows = Array.from({ length: 4 }, (_, index) => row(4100 + index));
+    const bytes = await workbookFor(event, rows);
+    const started = await startBulkImport({
+      eventId: event.id,
+      fileName: `bulk-lock-${base}.xlsx`,
+      bytes,
+      defaults: null,
+      sendEmail: false,
+      createdById: adminId,
+    });
+    expect(started.ok).toBe(true);
+    if (!started.ok) throw new Error(started.error);
+    importIds.push(started.progress.id);
+
+    const outcome = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${started.progress.id}))`;
+      return processBulkImportBatch(started.progress.id, { maxRows: 1, budgetMs: 60_000 });
+    }, { timeout: 20_000 });
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) throw new Error(outcome.error);
+    expect(outcome.progress.busy).toBe(true);
+    expect(outcome.progress.successCount).toBe(0);
+
+    const finished = await drainImport(outcome.progress);
+    expect(finished.successCount).toBe(4);
+  }, 120000);
+
+  it("imports large workbooks through bounded batches", async () => {
+    const beforeEmails = sendStudentWelcomeEmail.mock.calls.length;
+    for (const size of [100, 1000, 3000, 5000]) {
+      const offset = 20000 + size * 10;
+      const rows = Array.from({ length: size }, (_, index) => row(offset + index));
+      const bytes = await workbookFor(event, rows);
+      const started = await startBulkImport({
+        eventId: event.id,
+        fileName: `bulk-volume-${size}-${base}.xlsx`,
+        bytes,
+        defaults: null,
+        sendEmail: false,
+        createdById: adminId,
+      });
+      expect(started.ok).toBe(true);
+      if (!started.ok) throw new Error(started.error);
+      importIds.push(started.progress.id);
+      const finished = await drainImport(started.progress, String(size));
+      expect(finished.status).toBe("COMPLETED");
+      expect(finished.successCount).toBe(size);
+      expect(finished.pendingCount).toBe(0);
+      expect(finished.percent).toBe(100);
+      const registrations = await prisma.registration.count({
+        where: { bulkImportId: started.progress.id },
+      });
+      expect(registrations).toBe(size);
+      const seminars = await prisma.registrationSeminar.count({
+        where: { registration: { bulkImportId: started.progress.id } },
+      });
+      expect(seminars).toBe(size);
+    }
+    expect(sendStudentWelcomeEmail.mock.calls.length).toBe(beforeEmails);
+  }, 900000);
+
+  it("keeps duplicate students out of a 100-row import", async () => {
+    const existing = await importRows([row(5100)]);
+    expect(existing.successCount).toBe(1);
+    const duplicatePhone = String(base + 5100);
+    const rows = [
+      row(5100, { "Student Name": "Already Registered" }),
+      ...Array.from({ length: 99 }, (_, index) => row(5200 + index)),
+      row(5200, { "Student Name": "In File Duplicate" }),
+    ];
+    const bytes = await workbookFor(event, rows);
+    const started = await startBulkImport({
+      eventId: event.id,
+      fileName: `bulk-duplicates-${base}.xlsx`,
+      bytes,
+      defaults: null,
+      sendEmail: false,
+      createdById: adminId,
+    });
+    expect(started.ok).toBe(true);
+    if (!started.ok) throw new Error(started.error);
+    importIds.push(started.progress.id);
+    expect(started.progress.validRows).toBe(98);
+    expect(started.progress.rejectedCount).toBe(3);
+    const finished = await drainImport(started.progress, "100-with-duplicates");
+    expect(finished.successCount).toBe(98);
+    expect(finished.failedCount).toBe(0);
+    expect(
+      await prisma.registration.count({
+        where: { eventId: event.id, kind: "student", phoneLast10: duplicatePhone },
+      })
+    ).toBe(1);
   }, 180000);
 });

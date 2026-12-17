@@ -30,9 +30,13 @@ export type BulkImportProgress = {
   id: string;
   status: "IMPORTING" | "COMPLETED" | "FAILED";
   totalRows: number;
+  validRows: number;
   successCount: number;
   rejectedCount: number;
+  failedCount: number;
   pendingCount: number;
+  percent: number;
+  busy: boolean;
   lastError: string | null;
 };
 
@@ -43,8 +47,10 @@ export type BulkImportHistoryItem = {
   fileName: string;
   status: "IMPORTING" | "COMPLETED" | "FAILED";
   totalRows: number;
+  validRows: number;
   successCount: number;
   rejectedCount: number;
+  pendingCount: number;
   sendEmail: boolean;
   createdAt: string;
   completedAt: string | null;

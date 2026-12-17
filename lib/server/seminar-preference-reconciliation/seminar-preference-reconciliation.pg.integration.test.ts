@@ -395,9 +395,12 @@ describePg("seminar preference reconciliation (PostgreSQL)", () => {
     expect(detectPlanUniquenessCollisions(beforeForReg, operations)).toHaveLength(0);
 
     const unrelatedBefore = await pool.query<{ count: string }>(
-      `SELECT count(*)::text AS count FROM registration_seminars
-       WHERE "registrationId" <> $1`,
-      [registrationId]
+      `SELECT count(*)::text AS count
+       FROM registration_seminars rs
+       JOIN registrations r ON r.id = rs."registrationId"
+       WHERE rs."registrationId" <> $1
+         AND r."eventId" = $2`,
+      [registrationId, TARGET_EVENT_ID]
     );
     const unrelatedCountBefore = Number(unrelatedBefore.rows[0]?.count ?? 0);
 
@@ -423,9 +426,12 @@ describePg("seminar preference reconciliation (PostgreSQL)", () => {
     );
 
     const unrelatedAfter = await pool.query<{ count: string }>(
-      `SELECT count(*)::text AS count FROM registration_seminars
-       WHERE "registrationId" <> $1`,
-      [registrationId]
+      `SELECT count(*)::text AS count
+       FROM registration_seminars rs
+       JOIN registrations r ON r.id = rs."registrationId"
+       WHERE rs."registrationId" <> $1
+         AND r."eventId" = $2`,
+      [registrationId, TARGET_EVENT_ID]
     );
     expect(Number(unrelatedAfter.rows[0]?.count ?? 0)).toBe(unrelatedCountBefore);
   });

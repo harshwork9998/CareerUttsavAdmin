@@ -82,6 +82,7 @@ export function BulkRegistrationDialog({
 }) {
   const queryClient = useQueryClient();
   const running = useRef(false);
+  const runGeneration = useRef(0);
   const [eventId, setEventId] = useState(events[0]?.id ?? "");
   const [defaults, setDefaults] = useState<Defaults>(EMPTY_DEFAULTS);
   const [sendEmail, setSendEmail] = useState(false);
@@ -92,6 +93,7 @@ export function BulkRegistrationDialog({
   const [showHistory, setShowHistory] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [paused, setPaused] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -104,11 +106,8 @@ export function BulkRegistrationDialog({
     ? `${defaults.leadSource}|||${defaults.leadSubSource}`
     : "none";
   const selectedEvent = events.find((event) => event.id === eventId);
-  const done = progress?.status === "COMPLETED";
-  const processed = progress ? progress.successCount + progress.rejectedCount : 0;
-  const percent = progress && progress.totalRows > 0
-    ? Math.round((processed / progress.totalRows) * 100)
-    : 0;
+  const done = progress?.status === "COMPLETED" && progress.pendingCount === 0;
+  const percent = progress?.percent ?? 0;
 
   const countLines = useMemo(() => {
     if (!preview) return [];
@@ -196,17 +195,92 @@ export function BulkRegistrationDialog({
     await saveDownload(response, "rejected-students.xlsx");
   }
 
+  async function fetchProgress(importId: string): Promise<BulkImportProgress> {
+    const response = await fetch(`/api/registrations/bulk/imports/${importId}`, {
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error(await errorMessage(response));
+    return response.json();
+  }
+
+  function pauseMessage(current: BulkImportProgress): string {
+    const valid = current.validRows || current.successCount + current.pendingCount;
+    return `Import paused. ${current.successCount} of ${valid} valid students have been imported. Resume to continue importing the remaining students.`;
+  }
+
   async function runImport(initial: BulkImportProgress) {
+    const generation = runGeneration.current;
     let current = initial;
+    let failures = 0;
+    let busyWaits = 0;
+    setPaused(false);
     setProgress(current);
-    while (current.status !== "COMPLETED" && current.pendingCount > 0) {
-      const response = await fetch(`/api/registrations/bulk/imports/${current.id}/continue`, {
-        method: "POST",
-      });
-      if (!response.ok) throw new Error(await errorMessage(response));
-      current = await response.json();
-      setProgress(current);
+    while (
+      runGeneration.current === generation &&
+      current.pendingCount > 0 &&
+      current.status !== "COMPLETED"
+    ) {
+      try {
+        const response = await fetch(`/api/registrations/bulk/imports/${current.id}/continue`, {
+          method: "POST",
+        });
+        if (!response.ok) {
+          const recoverable = response.status === 408 || response.status >= 429;
+          if (!recoverable) throw new Error(await errorMessage(response));
+          throw new Error("interrupted");
+        }
+        current = await response.json();
+        setProgress(current);
+        if (current.busy) {
+          busyWaits += 1;
+          if (busyWaits > 40) {
+            setPaused(true);
+            setError(pauseMessage(current));
+            return;
+          }
+          setError("Import interrupted. Your completed registrations have been saved. Attempting to resume.");
+          await delay(1000);
+          current = await fetchProgress(current.id);
+          setProgress(current);
+          continue;
+        }
+        failures = 0;
+        busyWaits = 0;
+        setError("");
+      } catch (reason) {
+        if (runGeneration.current !== generation) return;
+        const message = reason instanceof Error ? reason.message : "";
+        const recoverable =
+          message === "interrupted" ||
+          message.startsWith("Request failed (5") ||
+          message === "Failed to fetch" ||
+          isNetworkFailure(reason);
+        if (!recoverable) throw reason;
+        failures += 1;
+        setError("Import interrupted. Your completed registrations have been saved. Attempting to resume.");
+        await delay(Math.min(failures, 4) * 1000);
+        try {
+          current = await fetchProgress(current.id);
+          setProgress(current);
+        } catch {
+          if (failures >= 4) {
+            setPaused(true);
+            setError(pauseMessage(current));
+            return;
+          }
+          continue;
+        }
+        if (failures >= 4) {
+          setPaused(true);
+          setError(pauseMessage(current));
+          return;
+        }
+      }
     }
+    if (runGeneration.current !== generation) return;
+    if (current.pendingCount > 0) return;
+    setPaused(false);
+    setError("");
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["registrations"] }),
       queryClient.invalidateQueries({ queryKey: ["events"] }),
@@ -255,13 +329,10 @@ export function BulkRegistrationDialog({
     running.current = true;
     setBusy(true);
     setError("");
+    setPaused(false);
     setShowHistory(false);
     try {
-      const response = await fetch(`/api/registrations/bulk/imports/${importId}/continue`, {
-        method: "POST",
-      });
-      if (!response.ok) throw new Error(await errorMessage(response));
-      await runImport(await response.json());
+      await runImport(await fetchProgress(importId));
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not resume the import.");
     } finally {
@@ -271,7 +342,13 @@ export function BulkRegistrationDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) runGeneration.current += 1;
+        onOpenChange(next);
+      }}
+    >
       <DialogContent className="flex max-h-[90vh] max-w-4xl flex-col gap-0 overflow-hidden p-0">
         <DialogHeader className="border-b px-6 py-5 text-left">
           <DialogTitle className="flex items-center gap-2">
@@ -428,13 +505,30 @@ export function BulkRegistrationDialog({
 
           {progress ? (
             <section className="space-y-3 rounded-lg border p-4">
-              <h3 className="font-medium">{done ? "Import complete" : "Import progress"}</h3>
+              <h3 className="font-medium">
+                {done ? "Import complete" : paused ? "Import paused" : "Importing students..."}
+              </h3>
               <div className="h-2 overflow-hidden rounded-full bg-muted">
-                <div className="h-full bg-primary" style={{ width: `${percent}%` }} />
+                <div className="h-full bg-primary" style={{ width: `${Math.min(percent, 100)}%` }} />
               </div>
               <p className="text-sm">
-                Imported {progress.successCount}. Rejected {progress.rejectedCount}. {progress.pendingCount} remaining of {progress.totalRows}.
+                Imported: {progress.successCount} / {progress.validRows || progress.totalRows}
               </p>
+              <p className="text-sm">Progress: {percent.toFixed(1)}%</p>
+              <dl className="grid gap-2 text-sm sm:grid-cols-2">
+                <ProgressStat label="Total student rows" value={progress.totalRows} />
+                <ProgressStat label="Valid rows" value={progress.validRows} />
+                <ProgressStat label="Successfully imported" value={progress.successCount} />
+                <ProgressStat label="Remaining rows" value={progress.pendingCount} />
+                <ProgressStat label="Rejected rows" value={Math.max(0, progress.rejectedCount - progress.failedCount)} />
+                <ProgressStat label="Failed rows" value={progress.failedCount} />
+                <ProgressStat label="Status" value={done ? "Completed" : paused ? "Paused" : "Importing"} />
+              </dl>
+              {paused ? (
+                <Button type="button" onClick={() => void resume(progress.id)} disabled={busy}>
+                  Resume Import
+                </Button>
+              ) : null}
               {done ? (
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" variant="outline" onClick={() => void downloadImportFile(progress.id, "imported")}>
@@ -457,7 +551,7 @@ export function BulkRegistrationDialog({
                   <li key={item.id} className="rounded-lg border px-3 py-2">
                     <p className="font-medium">{item.fileName}</p>
                     <p className="text-muted-foreground">
-                      {item.status} · {item.successCount} imported · {item.rejectedCount} rejected · {item.createdByName}
+                      {item.status} · {item.successCount} of {item.validRows} imported · {item.pendingCount} remaining · {item.rejectedCount} rejected · {item.createdByName}
                     </p>
                     <div className="mt-2 flex flex-wrap gap-2">
                       {item.status !== "COMPLETED" ? (
@@ -480,6 +574,23 @@ export function BulkRegistrationDialog({
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isNetworkFailure(reason: unknown): boolean {
+  return reason instanceof TypeError || (reason instanceof Error && reason.message === "Failed to fetch");
+}
+
+function ProgressStat({ label, value }: { label: string; value: number | string }) {
+  return (
+    <div className="flex items-center justify-between gap-3 rounded-md bg-muted/50 px-3 py-2">
+      <dt>{label}</dt>
+      <dd className="font-medium">{value}</dd>
+    </div>
   );
 }
 

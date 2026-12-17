@@ -7,7 +7,8 @@ import * as XLSX from "xlsx";
 import { buildCareerUttsav2026EventSeminarFixture } from "@/lib/career-uttsav-2026-seminar-catalogue";
 import { analyzeBulkRows } from "@/lib/bulk-registration/analyze";
 import { bulkSeminarColumns, bulkTemplateHeaders } from "@/lib/bulk-registration/columns";
-import { BULK_MAX_ROWS, BULK_MSG } from "@/lib/bulk-registration/constants";
+import { BULK_BATCH_SIZE, BULK_MAX_ROWS, BULK_MSG, BULK_REQUEST_BUDGET_MS } from "@/lib/bulk-registration/constants";
+import { bulkImportProgressView } from "@/lib/bulk-registration/progress";
 import { normalizeBulkDefaults } from "@/lib/bulk-registration/defaults";
 import { readBulkMobileCell } from "@/lib/bulk-registration/mobile-cell";
 import { parseBulkWorkbook } from "@/lib/bulk-registration/parse-workbook";
@@ -382,5 +383,46 @@ describe("bulk student registration workbook", () => {
     const source = readFileSync("lib/server/bulk-registration-service.ts", "utf8");
     expect(source).not.toContain("schedulePostRegistrationGrowthTriggers");
     expect(source).not.toContain("whatsapp");
+  });
+
+  it("reports persisted import progress and keeps each continuation short", () => {
+    expect(BULK_BATCH_SIZE).toBeLessThanOrEqual(8);
+    expect(BULK_REQUEST_BUDGET_MS).toBeLessThanOrEqual(15_000);
+    const progress = bulkImportProgressView({
+      id: "bimp-1",
+      status: "IMPORTING",
+      totalRows: 501,
+      successCount: 60,
+      rejectedCount: 110,
+      pendingCount: 331,
+      lastError: null,
+      validRows: 391,
+    });
+    expect(progress).toMatchObject({
+      validRows: 391,
+      failedCount: 0,
+      pendingCount: 331,
+      percent: 15.3,
+    });
+    expect(progress.successCount + progress.pendingCount + progress.failedCount).toBe(391);
+
+    const legacy = bulkImportProgressView({
+      id: "bimp-legacy",
+      status: "IMPORTING",
+      totalRows: 501,
+      successCount: 60,
+      rejectedCount: 110,
+      pendingCount: 331,
+      lastError: null,
+    });
+    expect(legacy.validRows).toBe(391);
+    expect(legacy.failedCount).toBe(0);
+
+    const dialog = readFileSync("features/registrations/bulk-registration-dialog.tsx", "utf8");
+    expect(dialog).toContain("Import interrupted. Your completed registrations have been saved. Attempting to resume.");
+    expect(dialog).toContain("Resume to continue importing the remaining students.");
+    expect(dialog).toContain("Importing students...");
+    expect(dialog).toContain("Resume Import");
+    expect(dialog).toContain('message === "interrupted"');
   });
 });

@@ -1,7 +1,12 @@
 export const BULK_MAX_ROWS = 5000;
-export const BULK_BATCH_SIZE = 50;
+/** Maximum students created by one continuation request. */
+export const BULK_BATCH_SIZE = 8;
+/**
+ * Stop claiming further rows once a continuation has used this much time.
+ * Kept well under a 30–60 second proxy timeout, including remote database latency.
+ */
+export const BULK_REQUEST_BUDGET_MS = 12_000;
 export const BULK_MAX_BYTES = 8 * 1024 * 1024;
-export const BULK_STALE_PROCESSING_MS = 2 * 60 * 1000;
 
 export const BULK_REGISTRATIONS_SHEET = "Registrations";
 export const BULK_LISTS_SHEET = "Lists";
