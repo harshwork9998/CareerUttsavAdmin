@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { SPEAKER_INSTITUTION_INELIGIBLE } from "@/lib/server/seminar-speaker-claim";
 import {
+  planModeratorSave,
   planPanelistSeatSave,
   SEMINAR_SEAT_CONFLICT,
 } from "@/lib/server/seminar-panelist-seat-service";
@@ -435,5 +436,111 @@ describe("planPanelistSeatSave (in-transaction)", () => {
         },
       })
     ).toThrow(SPEAKER_INSTITUTION_INELIGIBLE);
+  });
+});
+
+describe("planModeratorSave", () => {
+  const panelist: SeminarSpeaker = {
+    id: "spk-panel",
+    name: "Panelist",
+    designation: "Dean",
+    organization: "ICFAI University",
+    contact: "9886010001",
+    partnerId: "partner-1",
+    seatIndex: 0,
+    status: "Confirmed",
+  };
+  const moderator: SeminarSpeaker = {
+    id: "mod-1",
+    name: "Ananya Rao",
+    designation: "Host",
+    organization: "Independent Studio",
+    contact: "9886012222",
+    status: "Invited",
+  };
+  const existing = {
+    eventId: "evt-1",
+    seminarId: "sem-1",
+    moderator,
+    panelists: [panelist],
+    topicBrief: "Keep this brief",
+    notes: "Keep these notes",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+
+  it("creates a moderator without a partner, photograph, or optional fields", () => {
+    const planned = planModeratorSave({
+      existingRoster: { ...existing, moderator: null },
+      eventId: "evt-1",
+      seminarId: "sem-1",
+      moderator: {
+        ...moderator,
+        linkedinProfile: "",
+        introduction: "",
+        photoUrl: "",
+      },
+    });
+    expect(planned.ok).toBe(true);
+    if (!planned.ok) return;
+    expect(planned.nextRoster.moderator).toMatchObject({
+      id: "mod-1",
+      name: "Ananya Rao",
+      organization: "Independent Studio",
+      designation: "Host",
+      contact: "9886012222",
+    });
+    expect(planned.nextRoster.moderator?.partnerId).toBeUndefined();
+    expect(planned.nextRoster.moderator?.photoStoragePath).toBeUndefined();
+    expect(planned.nextRoster.panelists).toEqual([panelist]);
+    expect(planned.nextRoster.topicBrief).toBe("Keep this brief");
+  });
+
+  it("edits an existing moderator and keeps that identity when a photograph is saved", () => {
+    const planned = planModeratorSave({
+      existingRoster: existing,
+      eventId: "evt-1",
+      seminarId: "sem-1",
+      moderator: {
+        ...moderator,
+        status: "Confirmed",
+        photoStorageBucket: "career-uttsav",
+        photoStoragePath: "seminar-speakers/evt-1/sem-1/mod-1/photo.png",
+      },
+    });
+    expect(planned.ok).toBe(true);
+    if (!planned.ok) return;
+    expect(planned.nextRoster.moderator?.id).toBe("mod-1");
+    expect(planned.nextRoster.moderator?.status).toBe("Confirmed");
+    expect(planned.nextRoster.moderator?.photoStoragePath).toBe(
+      "seminar-speakers/evt-1/sem-1/mod-1/photo.png"
+    );
+    expect(planned.nextRoster.panelists[0]?.partnerId).toBe("partner-1");
+  });
+
+  it("rejects a moderator that is missing a mandatory field", () => {
+    const planned = planModeratorSave({
+      existingRoster: null,
+      eventId: "evt-1",
+      seminarId: "sem-1",
+      moderator: { ...moderator, organization: "  " },
+    });
+    expect(planned).toEqual({
+      ok: false,
+      status: 400,
+      error: "Institution is required.",
+    });
+  });
+
+  it("removes the moderator without changing panelists", () => {
+    const planned = planModeratorSave({
+      existingRoster: existing,
+      eventId: "evt-1",
+      seminarId: "sem-1",
+      moderator: null,
+    });
+    expect(planned.ok).toBe(true);
+    if (!planned.ok) return;
+    expect(planned.nextRoster.moderator).toBeNull();
+    expect(planned.nextRoster.panelists).toEqual([panelist]);
   });
 });

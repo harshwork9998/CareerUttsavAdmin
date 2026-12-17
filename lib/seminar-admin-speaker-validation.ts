@@ -76,3 +76,24 @@ export function validateAdminSeminarSpeakerForSave(input: {
     },
   };
 }
+
+/** Why moderator Save stays disabled. Null means the mandatory fields are valid. */
+export function moderatorSaveBlockReason(
+  speaker: SeminarSpeaker,
+  previous?: SeminarSpeaker | null
+): string | null {
+  const result = validateAdminSeminarSpeakerForSave({
+    speaker,
+    previous,
+    partnerLinked: false,
+  });
+  return result.ok ? null : result.error;
+}
+
+/** Detail edits, including photograph uploads, must not replace the speaker id. */
+export function speakerDetailPatch(
+  patch: Partial<SeminarSpeaker>
+): Omit<Partial<SeminarSpeaker>, "id"> {
+  const { id: _ignoredSpeakerId, ...details } = patch;
+  return details;
+}

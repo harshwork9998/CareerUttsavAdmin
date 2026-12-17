@@ -69,6 +69,10 @@ import type {
 } from "@/types";
 import { validateLinkedInProfile } from "@/lib/partner-linkedin";
 import {
+  moderatorSaveBlockReason,
+  speakerDetailPatch,
+} from "@/lib/seminar-admin-speaker-validation";
+import {
   ConfirmDialog,
   ErrorState,
   PageHeader,
@@ -556,9 +560,22 @@ export function SeminarsView() {
   const isModeratorSelected =
     Boolean(draft?.moderator) && draft?.moderator?.id === selectedSpeakerId;
 
+  const moderatorSaveError =
+    isModeratorSelected && selectedSpeaker
+      ? moderatorSaveBlockReason(
+          selectedSpeaker,
+          activeRoster?.moderator?.id === selectedSpeaker.id
+            ? activeRoster.moderator
+            : null
+        )
+      : null;
+  const speakerSavePending = isModeratorSelected
+    ? moderatorSaveMutation.isPending
+    : panelistSaveMutation.isPending;
+
   const updateSpeaker = (patch: Partial<SeminarSpeaker>) => {
     if (!selectedSpeakerId) return;
-    const { id: _ignoredSpeakerId, ...details } = patch;
+    const details = speakerDetailPatch(patch);
     if (draft?.moderator?.id === selectedSpeakerId) {
       setDraft({
         ...draft,
@@ -1065,7 +1082,7 @@ export function SeminarsView() {
                                     selectedSeatBlock?.partner.id
                                   }
                                   speaker={selectedSpeaker}
-                                  disabled={panelistSaveMutation.isPending}
+                                  disabled={speakerSavePending}
                                   onChange={(next) => updateSpeaker(next)}
                                 />
                               </div>
@@ -1155,27 +1172,30 @@ export function SeminarsView() {
                                   </SelectContent>
                                 </Select>
                               </div>
+                              {moderatorSaveError ? (
+                                <p className="text-xs text-destructive" role="alert">
+                                  {moderatorSaveError}
+                                </p>
+                              ) : null}
                               <div className="mt-2 flex flex-col gap-2">
                                 <Button
                                   type="button"
                                   size="sm"
                                   className="w-full"
-                                  disabled={
-                                    panelistSaveMutation.isPending ||
-                                    isModeratorSelected
-                                  }
+                                  disabled={speakerSavePending || Boolean(moderatorSaveError)}
                                   onClick={handleSavePanelistSpeaker}
                                 >
-                                  {panelistSaveMutation.isPending
-                                    ? "Saving…"
-                                    : "Save"}
+                                  {speakerSavePending ? "Saving…" : "Save"}
                                 </Button>
                                 <Button
                                   type="button"
                                   variant="outline"
                                   size="sm"
                                   className="w-full text-destructive hover:text-destructive"
-                                  disabled={panelistRemoveMutation.isPending}
+                                  disabled={
+                                    panelistRemoveMutation.isPending ||
+                                    moderatorRemoveMutation.isPending
+                                  }
                                   onClick={removeSelected}
                                 >
                                   Remove from stage

@@ -458,6 +458,36 @@ export async function removeSeminarPanelistSeat(input: {
   });
 }
 
+export function planModeratorSave(input: {
+  existingRoster: SeminarSessionRoster | null;
+  eventId: string;
+  seminarId: string;
+  moderator: SeminarSpeaker | null;
+}):
+  | { ok: true; nextRoster: SeminarSessionRoster }
+  | { ok: false; status: 400; error: string } {
+  const base = baseRosterFields(input.existingRoster, input.eventId, input.seminarId);
+  const panelists = input.existingRoster?.panelists ?? [];
+  if (!input.moderator) {
+    return {
+      ok: true,
+      nextRoster: { ...base, moderator: null, panelists },
+    };
+  }
+  const validated = validateAdminSeminarSpeakerForSave({
+    speaker: input.moderator,
+    previous: input.existingRoster?.moderator,
+    partnerLinked: false,
+  });
+  if (!validated.ok) {
+    return { ok: false, status: 400, error: validated.error };
+  }
+  return {
+    ok: true,
+    nextRoster: { ...base, moderator: validated.speaker, panelists },
+  };
+}
+
 export async function saveSeminarModerator(input: {
   eventId: string;
   seminarId: string;
@@ -474,40 +504,19 @@ export async function saveSeminarModerator(input: {
     input.eventId,
     input.seminarId
   );
-  const base = baseRosterFields(existingRoster, input.eventId, input.seminarId);
+  const planned = planModeratorSave({
+    existingRoster,
+    eventId: input.eventId,
+    seminarId: input.seminarId,
+    moderator: input.moderator,
+  });
+  if (!planned.ok) return planned;
 
-  if (input.moderator) {
-    const validated = validateAdminSeminarSpeakerForSave({
-      speaker: input.moderator,
-      previous: existingRoster?.moderator,
-      partnerLinked: false,
-    });
-    if (!validated.ok) {
-      return { ok: false, status: 400, error: validated.error };
-    }
-    const nextRoster: SeminarSessionRoster = {
-      ...base,
-      moderator: validated.speaker,
-      panelists: existingRoster?.panelists ?? [],
-    };
-    return persistRosterWrite({
-      eventId: input.eventId,
-      seminarId: input.seminarId,
-      ifMatchUpdatedAt: input.ifMatchUpdatedAt,
-      nextRoster,
-    });
-  }
-
-  const nextRoster: SeminarSessionRoster = {
-    ...base,
-    moderator: null,
-    panelists: existingRoster?.panelists ?? [],
-  };
   return persistRosterWrite({
     eventId: input.eventId,
     seminarId: input.seminarId,
     ifMatchUpdatedAt: input.ifMatchUpdatedAt,
-    nextRoster,
+    nextRoster: planned.nextRoster,
   });
 }
 
