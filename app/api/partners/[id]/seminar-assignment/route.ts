@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { requireAdminUser } from "@/lib/server/admin-auth";
 import { toPublicPartner } from "@/lib/partner-credentials";
 import {
+  confirmPartnerSeminarForApi,
   movePartnerSeminarForApi,
   removePartnerSeminarForApi,
 } from "@/lib/server/seminar-admin-service";
@@ -11,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
-export async function POST(request: Request, context: RouteContext) {
+async function updateSeminarAssignment(request: Request, context: RouteContext) {
   const auth = await requireAdminUser();
   if (auth instanceof NextResponse) return auth;
 
@@ -41,10 +42,20 @@ export async function POST(request: Request, context: RouteContext) {
         })
       : body?.action === "remove"
         ? await removePartnerSeminarForApi({ partnerId: id, eventId, seminarId })
-        : { ok: false as const, status: 400, error: "Choose move or remove." };
+        : body?.action === "confirm"
+          ? await confirmPartnerSeminarForApi({ partnerId: id, eventId, seminarId })
+          : { ok: false as const, status: 400, error: "Choose move, remove, or confirm." };
 
   if (!result.ok) {
     return NextResponse.json({ error: result.error }, { status: result.status });
   }
   return NextResponse.json({ partner: toPublicPartner(result.partner) });
+}
+
+export async function POST(request: Request, context: RouteContext) {
+  return updateSeminarAssignment(request, context);
+}
+
+export async function PATCH(request: Request, context: RouteContext) {
+  return updateSeminarAssignment(request, context);
 }

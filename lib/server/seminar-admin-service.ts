@@ -11,6 +11,7 @@ import {
 } from "@/lib/server/seminar-roster-service";
 import { withSeminarAllocationLock } from "@/lib/server/seminar-allocation-lock";
 import {
+  planAdminSeminarConfirm,
   planAdminSeminarMove,
   planAdminSeminarRemoval,
   rosterWithoutPartnerSeats,
@@ -136,6 +137,41 @@ export async function movePartnerSeminarForApi(input: {
   }
   if (!result.ok) return result;
   return { ok: true, partner: result.partner };
+}
+
+export async function confirmPartnerSeminarForApi(input: {
+  partnerId: string;
+  eventId: string;
+  seminarId: string;
+  now?: string;
+}): Promise<SeminarAdminWriteResult> {
+  return withSeminarAllocationLock(async () => {
+    const partner = await getPartnerByIdForApi(input.partnerId);
+    if (!partner) return { ok: false, status: 404, error: "Not found" };
+    const events = await listEventsForApi();
+    const plan = planAdminSeminarConfirm({
+      partner,
+      events,
+      eventId: input.eventId,
+      seminarId: input.seminarId,
+      now: input.now ?? new Date().toISOString(),
+    });
+    if (!plan.ok) return plan;
+
+    const current = (partner.seminarSlotAssignments ?? []).find(
+      (row) => row.eventId === input.eventId && row.seminarId === input.seminarId
+    );
+    if (current?.confirmedAt?.trim()) {
+      return { ok: true, partner };
+    }
+
+    return updatePartnerRecordForApi(input.partnerId, {
+      seminarSlotAssignments: plan.assignments,
+      ...(plan.seminarSlotsConfirmedAt
+        ? { seminarSlotsConfirmedAt: plan.seminarSlotsConfirmedAt }
+        : {}),
+    });
+  });
 }
 
 export async function removePartnerSeminarForApi(input: {

@@ -9,6 +9,7 @@ import {
   Dialog,
   DialogContent,
   DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -26,6 +27,7 @@ import {
   STATUS,
 } from "@/features/dashboard/dashboard-ui";
 import {
+  confirmPartnerSeminarApi,
   movePartnerSeminarApi,
   removePartnerSeminarApi,
 } from "@/lib/partners-api-client";
@@ -60,6 +62,7 @@ export function SeminarPartnerActions({
   const [moveRow, setMoveRow] = useState<AssignmentRow | null>(null);
   const [destinationId, setDestinationId] = useState("");
   const [removeRow, setRemoveRow] = useState<AssignmentRow | null>(null);
+  const [confirmRow, setConfirmRow] = useState<AssignmentRow | null>(null);
 
   const rows = useMemo(() => {
     const list: AssignmentRow[] = [];
@@ -113,6 +116,23 @@ export function SeminarPartnerActions({
     },
   });
 
+  const confirmMutation = useMutation({
+    mutationFn: (partnerId: string) =>
+      confirmPartnerSeminarApi(partnerId, {
+        eventId: event.id,
+        seminarId: seminar.id,
+      }),
+    onSuccess: () => {
+      toast.success("Topic confirmed");
+      setConfirmRow(null);
+      onChanged();
+    },
+    onError: (error: Error) => {
+      toast.error(error.message || "Could not confirm this topic");
+      onChanged();
+    },
+  });
+
   const removeMutation = useMutation({
     mutationFn: (partnerId: string) =>
       removePartnerSeminarApi(partnerId, {
@@ -144,6 +164,7 @@ export function SeminarPartnerActions({
         {rows.map((row) => {
           const label = assignmentConfirmationLabel(row.confirmedAt);
           const canReassign = seminarAssignmentCanBeReassigned(row.slots);
+          const canConfirm = row.slots > 0 && !row.confirmedAt?.trim();
           return (
             <li
               key={row.partner.id}
@@ -170,6 +191,17 @@ export function SeminarPartnerActions({
                 )}
               </div>
               <div className="flex gap-2">
+                {canConfirm ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-8 px-2.5 text-xs text-white hover:opacity-90"
+                    style={{ background: STATUS.success }}
+                    onClick={() => setConfirmRow(row)}
+                  >
+                    Confirm Topic
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   size="sm"
@@ -252,6 +284,60 @@ export function SeminarPartnerActions({
               Confirm move
             </Button>
           </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={Boolean(confirmRow)}
+        onOpenChange={(open) => {
+          if (!open) setConfirmRow(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Confirm topic</DialogTitle>
+            <DialogDescription>
+              Confirming this topic locks the partner&apos;s corresponding topic
+              selection. They will not be able to change this topic in the Partner
+              Portal.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1 text-sm" style={{ color: INK.secondary }}>
+            <p>
+              <span className="font-medium" style={{ color: INK.primary }}>
+                University:{" "}
+              </span>
+              {confirmRow?.partner.name}
+            </p>
+            <p>
+              <span className="font-medium" style={{ color: INK.primary }}>
+                Seminar:{" "}
+              </span>
+              {seminar.title?.trim() || seminar.id}
+            </p>
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={confirmMutation.isPending}
+              onClick={() => setConfirmRow(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              className="text-white hover:opacity-90"
+              style={{ background: STATUS.success }}
+              disabled={confirmMutation.isPending || !confirmRow}
+              onClick={() => {
+                if (!confirmRow) return;
+                confirmMutation.mutate(confirmRow.partner.id);
+              }}
+            >
+              Confirm Topic
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

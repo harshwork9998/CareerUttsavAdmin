@@ -929,6 +929,7 @@ export function SeminarsView() {
                           partners={partners}
                           onChanged={() => {
                             void queryClient.invalidateQueries({ queryKey: ["partners"] });
+                            void queryClient.invalidateQueries({ queryKey: ["events"] });
                             void queryClient.invalidateQueries({
                               queryKey: ["seminar-rosters"],
                             });

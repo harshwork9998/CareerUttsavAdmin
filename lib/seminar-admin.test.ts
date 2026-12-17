@@ -5,8 +5,11 @@ import {
   occupancyBySeminar,
   occupiedSeatCount,
   portalSpeakerRowsError,
+  SEMINAR_DUPLICATE_TOPIC,
   SEMINAR_FULL,
+  SEMINAR_PARTNERSHIP_REQUIRED,
   SEMINAR_SLOTS_MUST_BE_ONE,
+  SEMINAR_WRONG_EVENT,
   seminarSelectionSummary,
 } from "@/lib/seminar-allocation";
 import { buildPartnerSeatBlocks } from "@/lib/seminar-partner-seats";
@@ -17,8 +20,11 @@ import {
   chapter6Continuation,
   eligibleReassignmentDestinations,
   LEGACY_STACKED_ASSIGNMENT_MOVE,
+  planAdminSeminarConfirm,
   planAdminSeminarMove,
   planAdminSeminarRemoval,
+  SEMINAR_ASSIGNMENT_NO_SEATS,
+  SEMINAR_ASSIGNMENT_NOT_FOUND,
   rosterWithoutPartnerSeats,
   seminarAssignmentCanBeReassigned,
   seminarChapterStatus,
@@ -501,6 +507,213 @@ describe("legacy stacked assignments", () => {
         otherOccupancy: new Map(),
       })
     ).toMatchObject({ ok: false, error: SEMINAR_SLOTS_MUST_BE_ONE });
+  });
+});
+
+describe("admin seminar confirm", () => {
+  const speakers = [
+    { eventId, seminarId: "sem-a", speakers: [{ name: "Ada" }], updatedAt: earlier },
+  ];
+
+  it("confirms one pending topic and leaves the other pending", () => {
+    const current = partner({
+      eventPartnerships: [{ eventId, seminarSlotCount: 2 }],
+      portalSeminarSpeakers: speakers,
+      seminarSlotAssignments: [
+        { eventId, seminarId: "sem-a", slots: 1, seminarTitle: "Design", confirmedAt: null },
+        { eventId, seminarId: "sem-b", slots: 1, seminarTitle: "Media", confirmedAt: null },
+      ],
+    });
+    const seatsBefore = occupancyBySeminar([current], "someone-else").get("sem-a");
+    const confirmed = planAdminSeminarConfirm({
+      partner: current,
+      events,
+      eventId,
+      seminarId: "sem-a",
+      now,
+    });
+    expect(confirmed.ok).toBe(true);
+    if (!confirmed.ok) return;
+    expect(confirmed.assignments).toEqual([
+      expect.objectContaining({
+        seminarId: "sem-a",
+        slots: 1,
+        seminarTitle: "Design",
+        confirmedAt: now,
+      }),
+      expect.objectContaining({ seminarId: "sem-b", slots: 1, confirmedAt: null }),
+    ]);
+    expect(confirmed.seminarSlotsConfirmedAt ?? null).toBeNull();
+    expect(current.seminarSlotAssignments?.[0]?.confirmedAt ?? null).toBeNull();
+    expect(current.portalSeminarSpeakers).toEqual(speakers);
+    expect(occupancyBySeminar([current], "someone-else").get("sem-a")).toBe(seatsBefore);
+    expect(
+      occupancyBySeminar(
+        [{ id: "partner-a", seminarSlotAssignments: confirmed.assignments }],
+        "someone-else"
+      ).get("sem-a")
+    ).toBe(seatsBefore);
+
+    const locked = planPartnerSeminarTopicWrite({
+      partner: {
+        ...current,
+        seminarSlotAssignments: confirmed.assignments,
+      },
+      events,
+      partners: [],
+      topics: [{ eventId, seminarId: "sem-b" }],
+      confirm: false,
+    });
+    expect(locked).toMatchObject({ ok: false, error: SEMINAR_TOPICS_LOCKED });
+
+    const stillEditable = planPartnerSeminarTopicWrite({
+      partner: {
+        ...current,
+        seminarSlotAssignments: confirmed.assignments,
+      },
+      events,
+      partners: [],
+      topics: [
+        { eventId, seminarId: "sem-a" },
+        { eventId, seminarId: "sem-b" },
+      ],
+      confirm: false,
+    });
+    expect(stillEditable.ok).toBe(true);
+    if (!stillEditable.ok) return;
+    expect(stillEditable.assignments).toEqual([
+      expect.objectContaining({ seminarId: "sem-a", confirmedAt: now, slots: 1 }),
+      expect.objectContaining({ seminarId: "sem-b", confirmedAt: null, slots: 1 }),
+    ]);
+  });
+
+  it("stamps the partner cycle only when no allocated topic remains pending", () => {
+    const current = partner({
+      eventPartnerships: [{ eventId, seminarSlotCount: 1 }],
+      seminarSlotAssignments: [
+        { eventId, seminarId: "sem-a", slots: 1, confirmedAt: null },
+      ],
+    });
+    const confirmed = planAdminSeminarConfirm({
+      partner: current,
+      events,
+      eventId,
+      seminarId: "sem-a",
+      now,
+    });
+    expect(confirmed.ok).toBe(true);
+    if (!confirmed.ok) return;
+    expect(confirmed.assignments[0]?.confirmedAt).toBe(now);
+    expect(confirmed.seminarSlotsConfirmedAt).toBe(now);
+  });
+
+  it("keeps the original timestamp when the assignment is already confirmed", () => {
+    const current = partner({
+      seminarSlotsConfirmedAt: earlier,
+      seminarSlotAssignments: [
+        { eventId, seminarId: "sem-a", slots: 1, confirmedAt: earlier },
+        { eventId, seminarId: "sem-b", slots: 1, confirmedAt: null },
+      ],
+    });
+    const repeated = planAdminSeminarConfirm({
+      partner: current,
+      events,
+      eventId,
+      seminarId: "sem-a",
+      now,
+    });
+    expect(repeated.ok).toBe(true);
+    if (!repeated.ok) return;
+    expect(repeated.assignments[0]?.confirmedAt).toBe(earlier);
+    expect(repeated.seminarSlotsConfirmedAt).toBe(earlier);
+    expect(repeated.assignments[1]?.confirmedAt ?? null).toBeNull();
+    expect(current.seminarSlotAssignments?.[0]?.confirmedAt).toBe(earlier);
+  });
+
+  it("rejects a missing assignment, an empty seat, a cross-event seminar, and a partner with no event link", () => {
+    const current = partner({
+      seminarSlotAssignments: [
+        { eventId, seminarId: "sem-a", slots: 1, confirmedAt: null },
+        { eventId, seminarId: "sem-x", slots: 1, confirmedAt: null },
+        { eventId, seminarId: "sem-b", slots: 0, confirmedAt: null },
+      ],
+    });
+    expect(
+      planAdminSeminarConfirm({
+        partner: current,
+        events,
+        eventId,
+        seminarId: "sem-missing",
+        now,
+      })
+    ).toMatchObject({ ok: false, status: 404, error: SEMINAR_ASSIGNMENT_NOT_FOUND });
+    expect(
+      planAdminSeminarConfirm({
+        partner: current,
+        events,
+        eventId,
+        seminarId: "sem-b",
+        now,
+      })
+    ).toMatchObject({ ok: false, status: 400, error: SEMINAR_ASSIGNMENT_NO_SEATS });
+    expect(
+      planAdminSeminarConfirm({
+        partner: current,
+        events,
+        eventId,
+        seminarId: "sem-x",
+        now,
+      })
+    ).toMatchObject({ ok: false, status: 400, error: SEMINAR_WRONG_EVENT });
+    expect(
+      planAdminSeminarConfirm({
+        partner: partner({
+          eventIds: [],
+          eventPartnerships: [],
+          seminarSlotAssignments: [
+            { eventId, seminarId: "sem-a", slots: 1, confirmedAt: null },
+          ],
+        }),
+        events,
+        eventId,
+        seminarId: "sem-a",
+        now,
+      })
+    ).toMatchObject({ ok: false, status: 400, error: SEMINAR_PARTNERSHIP_REQUIRED });
+    expect(current.seminarSlotAssignments).toEqual([
+      { eventId, seminarId: "sem-a", slots: 1, confirmedAt: null },
+      { eventId, seminarId: "sem-x", slots: 1, confirmedAt: null },
+      { eventId, seminarId: "sem-b", slots: 0, confirmedAt: null },
+    ]);
+  });
+
+  it("still moves and removes after a topic is confirmed", () => {
+    const current = partner({
+      seminarSlotAssignments: [
+        { eventId, seminarId: "sem-a", slots: 1, confirmedAt: now },
+        { eventId, seminarId: "sem-b", slots: 1, confirmedAt: null },
+      ],
+    });
+    const moved = planAdminSeminarMove({
+      partner: current,
+      events,
+      partners: [],
+      eventId,
+      seminarId: "sem-a",
+      destinationSeminarId: "sem-b",
+      now: "2026-12-01T00:00:00.000Z",
+    });
+    expect(moved).toMatchObject({ ok: false, error: SEMINAR_DUPLICATE_TOPIC });
+    const removed = planAdminSeminarRemoval({
+      partner: current,
+      eventId,
+      seminarId: "sem-b",
+    });
+    expect(removed.ok).toBe(true);
+    if (!removed.ok) return;
+    expect(removed.assignments).toEqual([
+      expect.objectContaining({ seminarId: "sem-a", slots: 1, confirmedAt: now }),
+    ]);
   });
 });
 

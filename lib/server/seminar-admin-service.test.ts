@@ -60,6 +60,7 @@ import { notifyConfirmedSeminarCommunications } from "@/lib/server/partner-commu
 import { listEventsForApi } from "@/lib/server/event-service";
 import { loadEvents } from "@/lib/server/events-persistence";
 import {
+  confirmPartnerSeminarForApi,
   movePartnerSeminarForApi,
   removePartnerSeminarForApi,
 } from "@/lib/server/seminar-admin-service";
@@ -347,6 +348,163 @@ describe("admin seminar assignment service", () => {
     });
     expect(result.ok).toBe(true);
     expect(notifyConfirmedSeminarCommunications).not.toHaveBeenCalled();
+  });
+
+  it("confirms a pending topic without email or WhatsApp and keeps the original timestamp", async () => {
+    partners.push(
+      partner("partner-a", {
+        seminarSlotAssignments: [
+          { eventId: "evt-001", seminarId: "sem-a", slots: 1, confirmedAt: null },
+          { eventId: "evt-001", seminarId: "sem-b", slots: 1, confirmedAt: null },
+        ],
+        portalSeminarSpeakers: [
+          {
+            eventId: "evt-001",
+            seminarId: "sem-a",
+            speakers: [{ name: "Ada" }],
+            updatedAt: "2026-06-01T00:00:00.000Z",
+          },
+        ],
+      })
+    );
+    rosters.push({
+      eventId: "evt-001",
+      seminarId: "sem-a",
+      moderator: {
+        id: "mod-1",
+        name: "Host",
+        organization: "Career Uttsav",
+        status: "Confirmed",
+      },
+      panelists: [
+        {
+          id: "partner-seat-partner-a-0",
+          name: "Ada",
+          organization: "partner-a",
+          partnerId: "partner-a",
+          status: "Invited",
+        },
+      ],
+      updatedAt: "2026-06-01T00:00:00.000Z",
+    });
+
+    const first = await confirmPartnerSeminarForApi({
+      partnerId: "partner-a",
+      eventId: "evt-001",
+      seminarId: "sem-a",
+      now: "2026-11-08T03:00:00.000Z",
+    });
+    expect(first.ok).toBe(true);
+    if (!first.ok) return;
+    expect(first.partner.seminarSlotAssignments).toEqual([
+      expect.objectContaining({
+        seminarId: "sem-a",
+        slots: 1,
+        confirmedAt: "2026-11-08T03:00:00.000Z",
+      }),
+      expect.objectContaining({ seminarId: "sem-b", slots: 1, confirmedAt: null }),
+    ]);
+    expect(first.partner.seminarSlotsConfirmedAt ?? null).toBeNull();
+    expect(first.partner.portalSeminarSpeakers?.[0]?.speakers[0]?.name).toBe("Ada");
+    expect(rosters[0]?.panelists.map((row) => row.id)).toEqual([
+      "partner-seat-partner-a-0",
+    ]);
+    expect(rosters[0]?.moderator?.id).toBe("mod-1");
+    expect(rosterWrites).toBe(0);
+    expect(notifyConfirmedSeminarCommunications).not.toHaveBeenCalled();
+
+    const repeated = await confirmPartnerSeminarForApi({
+      partnerId: "partner-a",
+      eventId: "evt-001",
+      seminarId: "sem-a",
+      now: "2026-12-01T00:00:00.000Z",
+    });
+    expect(repeated.ok).toBe(true);
+    if (!repeated.ok) return;
+    expect(repeated.partner.seminarSlotAssignments?.[0]?.confirmedAt).toBe(
+      "2026-11-08T03:00:00.000Z"
+    );
+    expect(notifyConfirmedSeminarCommunications).not.toHaveBeenCalled();
+  });
+
+  it("does not create an assignment or confirm across events", async () => {
+    partners.push(
+      partner("partner-a", {
+        seminarSlotAssignments: [
+          { eventId: "evt-001", seminarId: "sem-x", slots: 1, confirmedAt: null },
+        ],
+      })
+    );
+    const missing = await confirmPartnerSeminarForApi({
+      partnerId: "missing-partner",
+      eventId: "evt-001",
+      seminarId: "sem-a",
+    });
+    expect(missing).toMatchObject({ ok: false, status: 404 });
+    const crossEvent = await confirmPartnerSeminarForApi({
+      partnerId: "partner-a",
+      eventId: "evt-001",
+      seminarId: "sem-x",
+    });
+    expect(crossEvent.ok).toBe(false);
+    const stored = partners.find((row) => row.id === "partner-a");
+    expect(stored?.seminarSlotAssignments).toEqual([
+      expect.objectContaining({ seminarId: "sem-x", confirmedAt: null }),
+    ]);
+    expect(
+      partners.some((row) =>
+        (row.seminarSlotAssignments ?? []).some((seat) => seat.seminarId === "sem-a")
+      )
+    ).toBe(false);
+    expect(notifyConfirmedSeminarCommunications).not.toHaveBeenCalled();
+  });
+
+  it("still moves a confirmed topic and removes a pending one", async () => {
+    partners.push(
+      partner("partner-a", {
+        seminarSlotAssignments: [
+          {
+            eventId: "evt-001",
+            seminarId: "sem-a",
+            slots: 1,
+            confirmedAt: "2026-11-08T03:00:00.000Z",
+          },
+          { eventId: "evt-001", seminarId: "sem-b", slots: 1, confirmedAt: null },
+        ],
+      })
+    );
+    const removed = await removePartnerSeminarForApi({
+      partnerId: "partner-a",
+      eventId: "evt-001",
+      seminarId: "sem-b",
+    });
+    expect(removed.ok).toBe(true);
+    if (!removed.ok) return;
+    expect(removed.partner.seminarSlotAssignments).toEqual([
+      expect.objectContaining({
+        seminarId: "sem-a",
+        confirmedAt: "2026-11-08T03:00:00.000Z",
+      }),
+    ]);
+    expect(notifyConfirmedSeminarCommunications).not.toHaveBeenCalled();
+
+    const moved = await movePartnerSeminarForApi({
+      partnerId: "partner-a",
+      eventId: "evt-001",
+      seminarId: "sem-a",
+      destinationSeminarId: "sem-b",
+      now: "2026-12-01T00:00:00.000Z",
+    });
+    expect(moved.ok).toBe(true);
+    if (!moved.ok) return;
+    expect(moved.partner.seminarSlotAssignments).toEqual([
+      expect.objectContaining({
+        seminarId: "sem-b",
+        slots: 1,
+        confirmedAt: "2026-12-01T00:00:00.000Z",
+      }),
+    ]);
+    expect(notifyConfirmedSeminarCommunications).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a confirmed move when the follow-up email fails", async () => {

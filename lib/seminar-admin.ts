@@ -3,12 +3,14 @@ import {
   SEMINAR_CAPACITY_ZERO,
   SEMINAR_DUPLICATE_TOPIC,
   SEMINAR_FULL,
+  SEMINAR_PARTNERSHIP_REQUIRED,
   SEMINAR_WRONG_EVENT,
   occupancyBySeminar,
   occupiedSeatCount,
   seminarSelectionSummary,
 } from "@/lib/seminar-allocation";
 import { isSeminarAvailableForPartnerAllocation } from "@/lib/seminar-schedule";
+import { seminarTopicsFullyConfirmed } from "@/lib/seminar-topic-selection";
 import type {
   EventSeminar,
   PartnerSeminarSlotAssignment,
@@ -18,6 +20,8 @@ import type {
 
 export const SEMINAR_MOVE_SAME_TOPIC = "Choose a different seminar.";
 export const SEMINAR_ASSIGNMENT_NOT_FOUND = "That seminar assignment was not found.";
+export const SEMINAR_ASSIGNMENT_NO_SEATS =
+  "That seminar assignment has no seats to confirm.";
 export const LEGACY_STACKED_ASSIGNMENT_MOVE =
   "Legacy multi-seat assignments must be removed before using the new one-topic-per-slot workflow.";
 
@@ -328,6 +332,77 @@ export function planAdminSeminarMove(input: {
     ok: true,
     assignments,
     seminarSlotsConfirmedAt: confirmed
+      ? input.now
+      : partnerConfirmation(input.partner),
+  };
+}
+
+function partnerLinkedToEvent(partner: StatusPartner, eventId: string): boolean {
+  if ((partner.eventPartnerships ?? []).some((row) => row.eventId === eventId)) {
+    return true;
+  }
+  return (partner.eventIds ?? []).includes(eventId);
+}
+
+/**
+ * Confirm one existing assignment.
+ * A later call keeps the original confirmedAt.
+ * The partner confirmation cycle is stamped only when every allocated topic
+ * is selected and none of those assignments remain pending.
+ */
+export function planAdminSeminarConfirm(input: {
+  partner: StatusPartner & { id: string };
+  events: readonly SeminarEvent[];
+  eventId: string;
+  seminarId: string;
+  now: string;
+}): SeminarAdminPlan {
+  if (!partnerLinkedToEvent(input.partner, input.eventId)) {
+    return { ok: false, status: 400, error: SEMINAR_PARTNERSHIP_REQUIRED };
+  }
+
+  const source = (input.partner.seminarSlotAssignments ?? []).find(
+    (row) => row.eventId === input.eventId && row.seminarId === input.seminarId
+  );
+  if (!source) {
+    return { ok: false, status: 404, error: SEMINAR_ASSIGNMENT_NOT_FOUND };
+  }
+  if (!(source.slots > 0)) {
+    return { ok: false, status: 400, error: SEMINAR_ASSIGNMENT_NO_SEATS };
+  }
+
+  const { event, seminar } = seminarById(input.events, input.eventId, input.seminarId);
+  if (!event || !seminar) {
+    return { ok: false, status: 400, error: SEMINAR_WRONG_EVENT };
+  }
+
+  const originalConfirmedAt = source.confirmedAt?.trim() || null;
+  if (originalConfirmedAt) {
+    return {
+      ok: true,
+      assignments: (input.partner.seminarSlotAssignments ?? []).map((row) => ({
+        ...row,
+      })),
+      seminarSlotsConfirmedAt: partnerConfirmation(input.partner),
+    };
+  }
+
+  const assignments = (input.partner.seminarSlotAssignments ?? []).map((row) =>
+    row.eventId === input.eventId && row.seminarId === input.seminarId
+      ? { ...row, confirmedAt: input.now }
+      : { ...row }
+  );
+  const cycleComplete = seminarTopicsFullyConfirmed({
+    id: input.partner.id,
+    eventPartnerships: input.partner.eventPartnerships,
+    seminarSlotAssignments: assignments,
+    seminarSlotsConfirmedAt: partnerConfirmation(input.partner)?.trim() || input.now,
+  });
+
+  return {
+    ok: true,
+    assignments,
+    seminarSlotsConfirmedAt: cycleComplete
       ? input.now
       : partnerConfirmation(input.partner),
   };

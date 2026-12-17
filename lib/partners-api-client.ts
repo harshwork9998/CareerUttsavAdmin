@@ -77,6 +77,18 @@ export async function movePartnerSeminarApi(
   return parseJson(res);
 }
 
+export async function confirmPartnerSeminarApi(
+  id: string,
+  body: { eventId: string; seminarId: string }
+): Promise<{ partner: Partner }> {
+  const res = await fetch(`/api/partners/${id}/seminar-assignment`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ action: "confirm", ...body }),
+  });
+  return parseJson(res);
+}
+
 export async function removePartnerSeminarApi(
   id: string,
   body: { eventId: string; seminarId: string }
