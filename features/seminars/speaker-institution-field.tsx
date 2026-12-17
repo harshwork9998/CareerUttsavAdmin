@@ -5,7 +5,10 @@ import { useMemo, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { INK, LINE, PAPER } from "@/features/dashboard/dashboard-ui";
-import { listSpeakerInstitutionOptions } from "@/lib/seminar-speaker-institutions";
+import {
+  listSpeakerInstitutionOptions,
+  speakerInstitutionOptionLabel,
+} from "@/lib/seminar-speaker-institutions";
 import type { Partner } from "@/types";
 
 export function SpeakerInstitutionField({
@@ -66,7 +69,7 @@ export function SpeakerInstitutionField({
         onChange={(event) => setQuery(event.target.value)}
         placeholder={
           selected
-            ? `${selected.name} · ${selected.remaining} left`
+            ? speakerInstitutionOptionLabel(selected, partnerId)
             : partnerId
               ? organization || "Current institution"
               : "Search partner institutions"
@@ -90,7 +93,7 @@ export function SpeakerInstitutionField({
               onChange({ partnerId: option.partnerId, organization: option.name });
             }}
           >
-            {option.name} · {option.remaining} left
+            {speakerInstitutionOptionLabel(option, partnerId)}
           </button>
         ))}
         <button

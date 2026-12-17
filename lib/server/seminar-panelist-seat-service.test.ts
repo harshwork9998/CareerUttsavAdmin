@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { SPEAKER_INSTITUTION_INELIGIBLE } from "@/lib/server/seminar-speaker-claim";
 import {
   planPanelistSeatSave,
   SEMINAR_SEAT_CONFLICT,
@@ -275,5 +276,164 @@ describe("planPanelistSeatSave (in-transaction)", () => {
     ).toBeUndefined();
     expect(cleared.nextRoster.panelists[0]?.name).toBe("Ada");
     expect(cleared.nextRoster.panelists[0]?.partnerId).toBe("partner-1");
+  });
+
+  it("saves an existing panelist when the institution has no remaining allocation", () => {
+    const speakerId = "partner-seat-partner-1-0";
+    const confirmedAt = "2026-06-02T00:00:00.000Z";
+    const partnerCtx: SeminarSessionTxContext = {
+      panelistSlots: 2,
+      existingRoster: {
+        eventId: "evt-1",
+        seminarId: "sem-1",
+        moderator: null,
+        panelists: [
+          {
+            id: speakerId,
+            name: "Dr. Rajashree Patil",
+            designation: "Head of Department",
+            organization: "ICFAI University",
+            contact: "9886010001",
+            partnerId: "partner-1",
+            seatIndex: 0,
+            status: "Invited",
+          },
+        ],
+        topicBrief: "",
+        notes: "",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+      partners: [
+        {
+          id: "partner-1",
+          name: "ICFAI University",
+          city: "Bengaluru",
+          state: "Karnataka",
+          primaryContact: {
+            name: "Ada",
+            designation: "Dean",
+            phone: "9886010003",
+            email: "ada@example.com",
+          },
+          secondaryContact: {
+            name: "Bo",
+            designation: "Lead",
+            phone: "9886010004",
+            email: "bo@example.com",
+          },
+          eventIds: ["evt-1"],
+          relationshipOwner: {
+            organization: "K2",
+            managerName: "Riya",
+            managerPhone: "9886020001",
+            managerEmail: "riya@example.com",
+          },
+          stage: "Confirmed",
+          stageRemarks: [],
+          eventPartnerships: [{ eventId: "evt-1", deliverables: [], seminarSlotCount: 1 }],
+          seminarSlotAssignments: [
+            { eventId: "evt-1", seminarId: "sem-1", slots: 1, confirmedAt },
+          ],
+          createdAt: "2026-06-01T00:00:00.000Z",
+          updatedAt: "2026-06-01T00:00:00.000Z",
+        },
+        {
+          id: "partner-2",
+          name: "Full University",
+          city: "Bengaluru",
+          state: "Karnataka",
+          primaryContact: {
+            name: "Ada",
+            designation: "Dean",
+            phone: "9886010005",
+            email: "full@example.com",
+          },
+          secondaryContact: {
+            name: "Bo",
+            designation: "Lead",
+            phone: "9886010006",
+            email: "full2@example.com",
+          },
+          eventIds: ["evt-1"],
+          relationshipOwner: {
+            organization: "K2",
+            managerName: "Riya",
+            managerPhone: "9886020001",
+            managerEmail: "riya@example.com",
+          },
+          stage: "Confirmed",
+          stageRemarks: [],
+          eventPartnerships: [{ eventId: "evt-1", deliverables: [], seminarSlotCount: 1 }],
+          seminarSlotAssignments: [
+            { eventId: "evt-1", seminarId: "sem-other", slots: 1 },
+          ],
+          createdAt: "2026-06-01T00:00:00.000Z",
+          updatedAt: "2026-06-01T00:00:00.000Z",
+        },
+      ],
+    };
+    const saved = planPanelistSeatSave(partnerCtx, {
+      eventId: "evt-1",
+      seminarId: "sem-1",
+      seatIndex: 0,
+      speaker: {
+        id: speakerId,
+        name: "Dr. Rajashree Patil",
+        designation: "Head of Department",
+        organization: "ICFAI University",
+        contact: "9886010001",
+        partnerId: "partner-1",
+        seatIndex: 0,
+        status: "Confirmed",
+        photoUrl: "",
+        photoStorageProvider: "supabase",
+        photoStorageBucket: "portal",
+        photoStoragePath: `seminar-speakers/evt-1/sem-1/${speakerId}/photo.png`,
+      },
+    });
+    expect(saved.nextRoster.panelists[0]).toMatchObject({
+      id: speakerId,
+      seatIndex: 0,
+      partnerId: "partner-1",
+      status: "Confirmed",
+      photoStoragePath: `seminar-speakers/evt-1/sem-1/${speakerId}/photo.png`,
+    });
+    expect(saved.partnerDrafts?.get("partner-1")?.seminarSlotAssignments).toEqual([
+      { eventId: "evt-1", seminarId: "sem-1", slots: 1, confirmedAt },
+    ]);
+    expect(() =>
+      planPanelistSeatSave(partnerCtx, {
+        eventId: "evt-1",
+        seminarId: "sem-1",
+        seatIndex: 0,
+        speaker: {
+          id: "partner-seat-replaced",
+          name: "Someone Else",
+          designation: "Dean",
+          organization: "ICFAI University",
+          contact: "9886010099",
+          partnerId: "partner-1",
+          seatIndex: 0,
+          status: "Invited",
+        },
+      })
+    ).toThrow(SEMINAR_SEAT_CONFLICT);
+    expect(() =>
+      planPanelistSeatSave(partnerCtx, {
+        eventId: "evt-1",
+        seminarId: "sem-1",
+        seatIndex: 1,
+        speaker: {
+          id: "spk-new",
+          name: "New Panelist",
+          designation: "Dean",
+          organization: "Full University",
+          contact: "9886010088",
+          partnerId: "partner-2",
+          seatIndex: 1,
+          status: "Invited",
+        },
+      })
+    ).toThrow(SPEAKER_INSTITUTION_INELIGIBLE);
   });
 });

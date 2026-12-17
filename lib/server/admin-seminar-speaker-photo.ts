@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
 
 import { PORTAL_STORAGE_PROVIDER_SUPABASE } from "@/lib/partner-portal-document";
-import { resolveSpeakerPhotoId } from "@/lib/server/partner-portal-speaker-photo";
 import {
   assertAdminSeminarSpeakerPhotoPath,
   assertPortalPathUsesBucket,
   buildAdminSeminarSpeakerPhotoObjectPath,
-  isUuidLike,
+  sanitizePortalId,
 } from "@/lib/server/partner-portal-storage-paths";
 import {
   createPortalDocumentReadUrl,
@@ -44,7 +43,7 @@ export async function uploadAdminSeminarSpeakerPhoto(input: {
     return { ok: false, error: validationError, status: 400 };
   }
 
-  const speakerId = resolveSpeakerPhotoId(input.speakerId);
+  const speakerId = adminSpeakerPhotoIdentity(input.speakerId);
   const path = buildAdminSeminarSpeakerPhotoObjectPath(
     input.eventId,
     input.seminarId,
@@ -100,7 +99,7 @@ export async function verifyAdminSeminarSpeakerPhotoReference(input: {
   storageBucket: string;
   storagePath: string;
 }): Promise<{ ok: true } | { ok: false; error: string; status: number }> {
-  if (!isUuidLike(input.speakerId)) {
+  if (!isSafeAdminSpeakerPhotoId(input.speakerId)) {
     return { ok: false, error: "Invalid speaker photograph.", status: 400 };
   }
   if (
@@ -152,4 +151,16 @@ export async function resolveAdminSeminarSpeakerPhotoAccessUrl(input: {
 
 export function newAdminSpeakerPhotoId(): string {
   return randomUUID();
+}
+
+/** Keep the roster speaker id. A missing or unsafe id gets a storage-only id. */
+export function adminSpeakerPhotoIdentity(speakerId?: string): string {
+  const requested = speakerId?.trim() ?? "";
+  if (isSafeAdminSpeakerPhotoId(requested)) return requested;
+  return randomUUID();
+}
+
+export function isSafeAdminSpeakerPhotoId(speakerId: string): boolean {
+  const trimmed = speakerId.trim();
+  return Boolean(trimmed) && !trimmed.includes("..") && sanitizePortalId(trimmed) === trimmed;
 }

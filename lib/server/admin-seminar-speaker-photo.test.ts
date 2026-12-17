@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { assertAdminSeminarSpeakerPhotoPath } from "@/lib/server/partner-portal-storage-paths";
+import {
+  adminSpeakerPhotoIdentity,
+  isSafeAdminSpeakerPhotoId,
+} from "@/lib/server/admin-seminar-speaker-photo";
+import {
+  assertAdminSeminarSpeakerPhotoPath,
+  buildAdminSeminarSpeakerPhotoObjectPath,
+} from "@/lib/server/partner-portal-storage-paths";
 
 describe("admin seminar speaker photo paths", () => {
   it("accepts only paths under the seminar-speakers prefix", () => {
@@ -17,5 +24,21 @@ describe("admin seminar speaker photo paths", () => {
         speakerId
       )
     ).toBe(false);
+  });
+
+  it("keeps a partner-seat speaker id instead of minting a new one", () => {
+    const speakerId = "partner-seat-icfai-0";
+    expect(isSafeAdminSpeakerPhotoId(speakerId)).toBe(true);
+    expect(adminSpeakerPhotoIdentity(speakerId)).toBe(speakerId);
+    expect(adminSpeakerPhotoIdentity("../escape")).not.toContain("..");
+    const path = buildAdminSeminarSpeakerPhotoObjectPath(
+      "evt-001",
+      "sem-2026-02",
+      speakerId,
+      "png"
+    );
+    expect(
+      assertAdminSeminarSpeakerPhotoPath(path, "evt-001", "sem-2026-02", speakerId)
+    ).toBe(true);
   });
 });

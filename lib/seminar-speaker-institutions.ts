@@ -66,3 +66,13 @@ export function listSpeakerInstitutionOptions(input: {
   options.sort((left, right) => left.name.localeCompare(right.name));
   return options;
 }
+
+export function speakerInstitutionOptionLabel(
+  option: SpeakerInstitutionOption,
+  currentPartnerId: string
+): string {
+  if (currentPartnerId && option.partnerId === currentPartnerId) {
+    return `${option.name} — Current assignment`;
+  }
+  return `${option.name} · ${option.remaining} left`;
+}

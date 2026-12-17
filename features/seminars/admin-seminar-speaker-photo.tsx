@@ -105,7 +105,6 @@ export function AdminSeminarSpeakerPhotoField({
         throw new Error(payload?.error ?? "Upload failed");
       }
       onChange({
-        id: payload?.speakerId?.trim() || speaker.id,
         photoUrl: "",
         photoStorageProvider: "supabase",
         photoStorageBucket: payload?.photoStorageBucket,

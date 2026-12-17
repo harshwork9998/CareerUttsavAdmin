@@ -558,16 +558,17 @@ export function SeminarsView() {
 
   const updateSpeaker = (patch: Partial<SeminarSpeaker>) => {
     if (!selectedSpeakerId) return;
+    const { id: _ignoredSpeakerId, ...details } = patch;
     if (draft?.moderator?.id === selectedSpeakerId) {
       setDraft({
         ...draft,
-        moderator: { ...draft.moderator!, ...patch },
+        moderator: { ...draft.moderator!, ...details },
       });
       return;
     }
     setPanelistSeats((prev) =>
       prev.map((speaker) =>
-        speaker?.id === selectedSpeakerId ? { ...speaker, ...patch } : speaker
+        speaker?.id === selectedSpeakerId ? { ...speaker, ...details } : speaker
       )
     );
   };
@@ -969,6 +970,8 @@ export function SeminarsView() {
                       }}
                     >
                       <DialogContent
+                        onFocusOutside={(event) => event.preventDefault()}
+                        onPointerDownOutside={(event) => event.preventDefault()}
                         className="w-[min(calc(100vw-2rem),320px)] max-w-[320px] gap-0 overflow-hidden rounded-2xl border-0 p-0 shadow-xl sm:rounded-2xl"
                         overlayClassName="bg-black/25 backdrop-blur-sm"
                         style={{

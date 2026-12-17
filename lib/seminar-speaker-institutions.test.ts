@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { listSpeakerInstitutionOptions } from "@/lib/seminar-speaker-institutions";
+import {
+  listSpeakerInstitutionOptions,
+  speakerInstitutionOptionLabel,
+} from "@/lib/seminar-speaker-institutions";
 import { SPEAKER_INSTITUTION_INELIGIBLE } from "@/lib/server/seminar-speaker-claim";
 import { applySpeakerInstitutionChoice } from "@/lib/server/seminar-speaker-claim";
 import { planPanelistSeatSave } from "@/lib/server/seminar-panelist-seat-service";
@@ -98,6 +101,47 @@ describe("speaker institution options", () => {
       currentPartnerId: "p-full",
     });
     expect(options.map((row) => row.partnerId)).toEqual(["p-full"]);
+    expect(options[0]?.remaining).toBe(0);
+  });
+
+  it("labels the current institution even when it has no remaining allocation", () => {
+    const current = {
+      partnerId: "p-icfai",
+      name: "ICFAI University",
+      remaining: 0,
+    };
+    expect(speakerInstitutionOptionLabel(current, "p-icfai")).toBe(
+      "ICFAI University — Current assignment"
+    );
+    expect(
+      speakerInstitutionOptionLabel(
+        { partnerId: "p-open", name: "Open University", remaining: 2 },
+        "p-icfai"
+      )
+    ).toBe("Open University · 2 left");
+    const options = listSpeakerInstitutionOptions({
+      partners: [
+        partner({
+          id: "p-icfai",
+          name: "ICFAI University",
+          seminarSlotAssignments: [
+            { eventId: "evt-1", seminarId: "sem-1", slots: 1 },
+          ],
+        }),
+        partner({
+          id: "p-full",
+          name: "Full University",
+          seminarSlotAssignments: [
+            { eventId: "evt-1", seminarId: "sem-other", slots: 1 },
+          ],
+        }),
+      ],
+      eventId: "evt-1",
+      seminarId: "sem-1",
+      panelistSlots: 4,
+      currentPartnerId: "p-icfai",
+    });
+    expect(options.map((option) => option.partnerId)).toEqual(["p-icfai"]);
     expect(options[0]?.remaining).toBe(0);
   });
 

@@ -23,6 +23,10 @@ describe("admin speaker photograph field", () => {
     expect(field).toContain("Remove photo");
     expect(field).toContain("/api/seminar-rosters/speaker-photo/upload");
     expect(field).toContain("No photo");
+    expect(field).not.toContain("id: payload?.speakerId");
+    expect(dialog).toContain("onFocusOutside");
+    expect(dialog).toContain("onPointerDownOutside");
+    expect(dialog).toContain("const { id: _ignoredSpeakerId, ...details } = patch");
     expect(dialog).toContain("<AdminSeminarSpeakerPhotoField");
     expect(dialog).toContain("Speaker photograph (optional)");
   });

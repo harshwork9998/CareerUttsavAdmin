@@ -1,3 +1,7 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import {
@@ -67,6 +71,7 @@ export function tusResumableEndpoint(projectRef: string): string {
 export function createPortalStorageAdminClient(): SupabaseClient | null {
   if (testClient) return testClient;
   const url = readSupabaseUrl();
+  if (url === "memory://local") return memoryPortalStorageClient();
   const key = readSupabaseSecretKey();
   if (!url || !key) return null;
   return createClient(url, key, {
@@ -225,6 +230,80 @@ export async function removePortalStorageObject(
       message: error instanceof Error ? error.message : "remove failed",
     });
   }
+}
+
+const MEMORY_STORAGE_ROOT = path.join(os.tmpdir(), "career-uttsav-admin-memory-storage");
+
+function memoryObjectFile(bucket: string, objectPath: string): string | null {
+  const normalized = objectPath.replace(/\\/g, "/");
+  if (!normalized || normalized.includes("..")) return null;
+  const root = path.resolve(MEMORY_STORAGE_ROOT, bucket);
+  const file = path.resolve(root, ...normalized.split("/"));
+  if (file !== root && !file.startsWith(`${root}${path.sep}`)) return null;
+  return file;
+}
+
+function memoryPortalStorageClient(): SupabaseClient {
+  const from = (bucket: string) => ({
+    upload: async (
+      objectPath: string,
+      body: Buffer | Uint8Array,
+      options?: { contentType?: string; upsert?: boolean }
+    ) => {
+      const file = memoryObjectFile(bucket, objectPath);
+      if (!file) return { data: null, error: { message: "invalid path" } };
+      if (fs.existsSync(file) && !options?.upsert) {
+        return { data: null, error: { message: "already exists" } };
+      }
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      const bytes = Buffer.isBuffer(body) ? body : Buffer.from(body);
+      fs.writeFileSync(file, bytes);
+      fs.writeFileSync(
+        `${file}.meta.json`,
+        JSON.stringify({
+          size: bytes.length,
+          mimetype: options?.contentType?.trim() || "application/octet-stream",
+        })
+      );
+      return { data: { path: objectPath }, error: null };
+    },
+    info: async (objectPath: string) => {
+      const file = memoryObjectFile(bucket, objectPath);
+      if (!file || !fs.existsSync(`${file}.meta.json`)) {
+        return { data: null, error: { message: "not found" } };
+      }
+      const meta = JSON.parse(fs.readFileSync(`${file}.meta.json`, "utf8")) as {
+        size: number;
+        mimetype: string;
+      };
+      return { data: meta, error: null };
+    },
+    createSignedUrl: async (objectPath: string) => {
+      const file = memoryObjectFile(bucket, objectPath);
+      if (!file || !fs.existsSync(file) || !fs.existsSync(`${file}.meta.json`)) {
+        return { data: null, error: { message: "not found" } };
+      }
+      const meta = JSON.parse(fs.readFileSync(`${file}.meta.json`, "utf8")) as {
+        mimetype: string;
+      };
+      const encoded = fs.readFileSync(file).toString("base64");
+      return {
+        data: { signedUrl: `data:${meta.mimetype};base64,${encoded}` },
+        error: null,
+      };
+    },
+    remove: async (paths: string[]) => {
+      for (const objectPath of paths) {
+        const file = memoryObjectFile(bucket, objectPath);
+        if (!file) continue;
+        fs.rmSync(file, { force: true });
+        fs.rmSync(`${file}.meta.json`, { force: true });
+      }
+      return { data: [], error: null };
+    },
+    list: async () => ({ data: [], error: null }),
+  });
+  return { storage: { from } } as unknown as SupabaseClient;
 }
 
 function objectInfoFromInfoPayload(data: StorageInfoPayload): PortalStorageObjectInfo | null {
