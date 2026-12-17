@@ -1057,7 +1057,10 @@ export function SeminarsView() {
                                 <AdminSeminarSpeakerPhotoField
                                   eventId={active.event.id}
                                   seminarId={active.seminar.id}
-                                  partnerId={selectedSeatBlock?.partner.id}
+                                  partnerId={
+                                    selectedSpeaker.partnerId?.trim() ||
+                                    selectedSeatBlock?.partner.id
+                                  }
                                   speaker={selectedSpeaker}
                                   disabled={panelistSaveMutation.isPending}
                                   onChange={(next) => updateSpeaker(next)}

@@ -28,6 +28,16 @@ function replacePartner(partners: Partner[], next: Partner): Partner[] {
   return partners.map((partner) => (partner.id === next.id ? next : partner));
 }
 
+/** Keep a stored photo when the save omits it. An empty string clears it. */
+export function mergeStoredSpeakerPhotoField(
+  next: string | undefined,
+  prior: string | undefined
+): string | undefined {
+  if (next === undefined) return prior?.trim() || undefined;
+  const trimmed = next.trim();
+  return trimmed || undefined;
+}
+
 function portalDetail(speaker: SeminarSpeaker): PartnerSeminarSpeakerDetail {
   return {
     id: speaker.portalSpeakerId?.trim() || speaker.id,
@@ -68,14 +78,28 @@ function withPortalSpeaker(
   while (speakers.length <= slotIndex) speakers.push({ name: "" });
   const prior = speakers[slotIndex];
   const detail = portalDetail(speaker);
+  const photoStoragePath = mergeStoredSpeakerPhotoField(
+    detail.photoStoragePath,
+    prior?.photoStoragePath
+  );
+  const photoStorageBucket = mergeStoredSpeakerPhotoField(
+    detail.photoStorageBucket,
+    prior?.photoStorageBucket
+  );
   speakers[slotIndex] = {
     ...prior,
     ...detail,
     id: prior?.id || detail.id,
-    photoUrl: detail.photoUrl || prior?.photoUrl,
-    photoStorageProvider: detail.photoStorageProvider || prior?.photoStorageProvider,
-    photoStorageBucket: detail.photoStorageBucket || prior?.photoStorageBucket,
-    photoStoragePath: detail.photoStoragePath || prior?.photoStoragePath,
+    photoUrl: mergeStoredSpeakerPhotoField(detail.photoUrl, prior?.photoUrl),
+    photoStorageBucket,
+    photoStoragePath,
+    photoStorageProvider:
+      photoStoragePath && photoStorageBucket
+        ? (mergeStoredSpeakerPhotoField(
+            detail.photoStorageProvider,
+            prior?.photoStorageProvider
+          ) as PartnerSeminarSpeakerDetail["photoStorageProvider"])
+        : undefined,
   };
   const nextRow = { ...current, speakers, updatedAt: now };
   if (index >= 0) rows[index] = nextRow;

@@ -137,4 +137,143 @@ describe("planPanelistSeatSave (in-transaction)", () => {
     expect(roster.panelists[0]?.name).toBe("Ada Updated");
     expect(roster.panelists[0]?.id).toBe("spk-existing");
   });
+
+  it("keeps, replaces, and clears a partner speaker photograph without changing the allocation", () => {
+    const stored = {
+      photoUrl: "",
+      photoStorageProvider: "supabase" as const,
+      photoStorageBucket: "portal",
+      photoStoragePath: "partners/partner-1/speaker_photo/spk-photo/old.png",
+    };
+    const partnerCtx: SeminarSessionTxContext = {
+      panelistSlots: 2,
+      existingRoster: {
+        eventId: "evt-1",
+        seminarId: "sem-1",
+        moderator: null,
+        panelists: [
+          {
+            id: "spk-photo",
+            name: "Ada",
+            designation: "Dean",
+            organization: "Partner One",
+            contact: "9886010001",
+            partnerId: "partner-1",
+            seatIndex: 0,
+            status: "Invited",
+            ...stored,
+          },
+        ],
+        topicBrief: "",
+        notes: "",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+      },
+      partners: [
+        {
+          id: "partner-1",
+          name: "Partner One",
+          city: "Bengaluru",
+          state: "Karnataka",
+          primaryContact: {
+            name: "Ada",
+            designation: "Dean",
+            phone: "9886010003",
+            email: "ada@example.com",
+          },
+          secondaryContact: {
+            name: "Bo",
+            designation: "Lead",
+            phone: "9886010004",
+            email: "bo@example.com",
+          },
+          eventIds: ["evt-1"],
+          relationshipOwner: {
+            organization: "K2",
+            managerName: "Riya",
+            managerPhone: "9886020001",
+            managerEmail: "riya@example.com",
+          },
+          stage: "Confirmed",
+          stageRemarks: [],
+          eventPartnerships: [{ eventId: "evt-1", deliverables: [], seminarSlotCount: 1 }],
+          seminarSlotAssignments: [
+            { eventId: "evt-1", seminarId: "sem-1", slots: 1, confirmedAt: "2026-06-02T00:00:00.000Z" },
+          ],
+          portalSeminarSpeakers: [
+            {
+              eventId: "evt-1",
+              seminarId: "sem-1",
+              updatedAt: "2026-06-01T00:00:00.000Z",
+              speakers: [{ id: "spk-photo", name: "Ada", ...stored }],
+            },
+          ],
+          createdAt: "2026-06-01T00:00:00.000Z",
+          updatedAt: "2026-06-01T00:00:00.000Z",
+        },
+      ],
+    };
+    const speaker = {
+      id: "spk-photo",
+      name: "Ada",
+      designation: "Dean",
+      organization: "Partner One",
+      contact: "9886010001",
+      partnerId: "partner-1",
+      seatIndex: 0,
+      status: "Invited" as const,
+    };
+    const kept = planPanelistSeatSave(partnerCtx, {
+      eventId: "evt-1",
+      seminarId: "sem-1",
+      seatIndex: 0,
+      speaker,
+    });
+    expect(
+      kept.partnerDrafts?.get("partner-1")?.portalSeminarSpeakers?.[0]?.speakers[0]
+        ?.photoStoragePath
+    ).toBe(stored.photoStoragePath);
+    expect(
+      kept.partnerDrafts?.get("partner-1")?.seminarSlotAssignments?.[0]?.confirmedAt
+    ).toBe("2026-06-02T00:00:00.000Z");
+
+    const replaced = planPanelistSeatSave(partnerCtx, {
+      eventId: "evt-1",
+      seminarId: "sem-1",
+      seatIndex: 0,
+      speaker: {
+        ...speaker,
+        ...stored,
+        photoUrl: "",
+        photoStoragePath: "seminar-speakers/evt-1/sem-1/spk-photo/new.png",
+      },
+    });
+    expect(
+      replaced.partnerDrafts?.get("partner-1")?.portalSeminarSpeakers?.[0]?.speakers[0]
+    ).toMatchObject({
+      photoUrl: undefined,
+      photoStoragePath: "seminar-speakers/evt-1/sem-1/spk-photo/new.png",
+    });
+    expect(replaced.nextRoster.panelists[0]?.photoStoragePath).toContain("seminar-speakers/");
+
+    const cleared = planPanelistSeatSave(partnerCtx, {
+      eventId: "evt-1",
+      seminarId: "sem-1",
+      seatIndex: 0,
+      speaker: {
+        ...speaker,
+        photoUrl: "",
+        photoStorageBucket: "",
+        photoStoragePath: "",
+      },
+    });
+    expect(
+      cleared.partnerDrafts?.get("partner-1")?.portalSeminarSpeakers?.[0]?.speakers[0]
+        ?.photoStoragePath
+    ).toBeUndefined();
+    expect(
+      cleared.partnerDrafts?.get("partner-1")?.portalSeminarSpeakers?.[0]?.speakers[0]?.photoUrl
+    ).toBeUndefined();
+    expect(cleared.nextRoster.panelists[0]?.name).toBe("Ada");
+    expect(cleared.nextRoster.panelists[0]?.partnerId).toBe("partner-1");
+  });
 });

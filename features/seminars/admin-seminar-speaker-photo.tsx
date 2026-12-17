@@ -8,6 +8,20 @@ import { PortalSpeakerPhoto } from "@/features/partners/portal-speaker-photo";
 import { Button } from "@/components/ui/button";
 import type { SeminarSpeaker } from "@/types";
 
+function isAdminStoredSpeakerPhoto(speaker: SeminarSpeaker): boolean {
+  return (
+    isStorageBackedSpeakerPhoto(speaker) &&
+    (speaker.photoStoragePath ?? "").trim().startsWith("seminar-speakers/")
+  );
+}
+
+const CLEARED_PHOTO: Partial<SeminarSpeaker> = {
+  photoUrl: "",
+  photoStorageProvider: undefined,
+  photoStorageBucket: "",
+  photoStoragePath: "",
+};
+
 export function AdminSeminarSpeakerPhotoField({
   eventId,
   seminarId,
@@ -24,41 +38,56 @@ export function AdminSeminarSpeakerPhotoField({
   disabled?: boolean;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const linkedPartnerId = partnerId?.trim() || undefined;
   const [uploading, setUploading] = useState(false);
-  const [preview, setPreview] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [localPreview, setLocalPreview] = useState<string | null>(null);
+  const [remotePreview, setRemotePreview] = useState<string | null>(null);
+  const adminStored = isAdminStoredSpeakerPhoto(speaker);
+  const partnerStored =
+    isStorageBackedSpeakerPhoto(speaker) && !adminStored && Boolean(linkedPartnerId);
+  const legacyUrl = speaker.photoUrl?.trim() ?? "";
+  const hasPhoto = Boolean(
+    localPreview || remotePreview || partnerStored || adminStored || legacyUrl
+  );
 
   useEffect(() => {
-    if (partnerId) return;
+    setLocalPreview(null);
+    setUploadError(null);
+  }, [speaker.id]);
+
+  useEffect(() => {
+    if (localPreview || partnerStored) {
+      setRemotePreview(null);
+      return;
+    }
     let cancelled = false;
-    const legacy = speaker.photoUrl?.trim() ?? "";
     if (!isStorageBackedSpeakerPhoto(speaker)) {
-      setPreview(legacy || null);
+      setRemotePreview(legacyUrl || null);
       return;
     }
     void resolveAdminSeminarSpeakerPhotoHref({ eventId, seminarId, speaker }).then((url) => {
-      if (!cancelled) setPreview(url);
+      if (!cancelled) setRemotePreview(url);
     });
     return () => {
       cancelled = true;
     };
-  }, [eventId, seminarId, partnerId, speaker]);
-
-  if (partnerId) {
-    return (
-      <PortalSpeakerPhoto
-        partnerId={partnerId}
-        eventId={eventId}
-        seminarId={seminarId}
-        speaker={speaker}
-        alt={speaker.name || "Speaker"}
-        className="h-24 w-24 rounded-md object-cover"
-      />
-    );
-  }
+  }, [
+    eventId,
+    seminarId,
+    speaker.id,
+    speaker.photoStorageBucket,
+    speaker.photoStoragePath,
+    speaker.photoStorageProvider,
+    localPreview,
+    partnerStored,
+    legacyUrl,
+  ]);
 
   const handleFile = async (file: File | null) => {
     if (!file || disabled) return;
     setUploading(true);
+    setUploadError(null);
     try {
       const form = new FormData();
       form.set("eventId", eventId);
@@ -82,19 +111,40 @@ export function AdminSeminarSpeakerPhotoField({
         photoStorageBucket: payload?.photoStorageBucket,
         photoStoragePath: payload?.photoStoragePath,
       });
-      setPreview(URL.createObjectURL(file));
+      setLocalPreview(URL.createObjectURL(file));
     } catch (error) {
-      console.error(error);
+      setUploadError(error instanceof Error ? error.message : "Upload failed");
     } finally {
       setUploading(false);
+      if (inputRef.current) inputRef.current.value = "";
     }
   };
 
   return (
-    <div className="flex flex-col gap-2">
-      {preview ? (
+    <div className="flex w-full flex-col gap-2">
+      {localPreview ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={preview} alt="" className="h-24 w-24 rounded-md object-cover" />
+        <img
+          src={localPreview}
+          alt=""
+          className="h-24 w-24 rounded-md object-cover"
+        />
+      ) : partnerStored && linkedPartnerId ? (
+        <PortalSpeakerPhoto
+          partnerId={linkedPartnerId}
+          eventId={eventId}
+          seminarId={seminarId}
+          speaker={speaker}
+          alt={speaker.name || "Speaker"}
+          className="h-24 w-24 rounded-md object-cover"
+        />
+      ) : remotePreview ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={remotePreview}
+          alt=""
+          className="h-24 w-24 rounded-md object-cover"
+        />
       ) : (
         <div className="flex h-24 w-24 items-center justify-center rounded-md border border-dashed text-xs text-muted-foreground">
           No photo
@@ -104,39 +154,41 @@ export function AdminSeminarSpeakerPhotoField({
         ref={inputRef}
         type="file"
         accept="image/jpeg,image/png,image/webp"
-        className="hidden"
+        className="sr-only"
+        aria-label="Speaker photograph file"
+        disabled={disabled || uploading}
         onChange={(e) => void handleFile(e.target.files?.[0] ?? null)}
       />
-      <div className="flex gap-2">
+      <div className="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap">
         <Button
           type="button"
           variant="outline"
           size="sm"
+          className="w-full sm:w-auto"
           disabled={disabled || uploading}
           onClick={() => inputRef.current?.click()}
         >
-          {uploading ? "Uploading…" : preview ? "Replace photo" : "Upload photo"}
+          {uploading ? "Uploading…" : hasPhoto ? "Replace photo" : "Upload photo"}
         </Button>
-        {preview ? (
+        {hasPhoto ? (
           <Button
             type="button"
             variant="ghost"
             size="sm"
+            className="w-full sm:w-auto"
             disabled={disabled || uploading}
             onClick={() => {
-              onChange({
-                photoUrl: undefined,
-                photoStorageProvider: undefined,
-                photoStorageBucket: undefined,
-                photoStoragePath: undefined,
-              });
-              setPreview(null);
+              onChange(CLEARED_PHOTO);
+              setLocalPreview(null);
+              setRemotePreview(null);
+              setUploadError(null);
             }}
           >
             Remove photo
           </Button>
         ) : null}
       </div>
+      {uploadError ? <p className="text-xs text-destructive">{uploadError}</p> : null}
     </div>
   );
 }
