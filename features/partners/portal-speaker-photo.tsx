@@ -2,6 +2,10 @@
 
 import { useEffect, useState } from "react";
 
+import {
+  displayedSpeakerPhotoPlan,
+  resolveAdminSeminarSpeakerPhotoHref,
+} from "@/lib/admin-seminar-speaker-photo-view";
 import { resolvePortalSpeakerPhotoHref } from "@/lib/portal-speaker-photo-view";
 import { isStorageBackedSpeakerPhoto } from "@/lib/partner-portal-speaker";
 import type { PartnerSeminarSpeakerDetail, SeminarSpeaker } from "@/types";
@@ -17,6 +21,7 @@ type SpeakerPhotoSource =
     >
   | Pick<
       SeminarSpeaker,
+      | "id"
       | "portalSpeakerId"
       | "photoUrl"
       | "photoStorageProvider"
@@ -50,21 +55,36 @@ export function PortalSpeakerPhoto({
   const [src, setSrc] = useState<string | null>(storageBacked ? null : legacy || null);
 
   useEffect(() => {
-    if (!storageBacked) {
-      setSrc(legacy || null);
+    const plan = displayedSpeakerPhotoPlan({ partnerId, speaker });
+    if (plan.kind === "legacy") {
+      setSrc(plan.url);
       return;
     }
-    if (!partnerId) {
+    if (plan.kind === "empty") {
       setSrc(null);
       return;
     }
     let cancelled = false;
-    void resolvePortalSpeakerPhotoHref({
-      partnerId,
-      eventId,
-      seminarId,
-      speaker,
-    }).then((url) => {
+    const pending =
+      plan.kind === "admin"
+        ? resolveAdminSeminarSpeakerPhotoHref({
+            eventId,
+            seminarId,
+            speaker: {
+              id: plan.speakerId,
+              photoUrl: speaker.photoUrl,
+              photoStorageProvider: speaker.photoStorageProvider,
+              photoStorageBucket: plan.storageBucket,
+              photoStoragePath: plan.storagePath,
+            },
+          })
+        : resolvePortalSpeakerPhotoHref({
+            partnerId: plan.partnerId,
+            eventId,
+            seminarId,
+            speaker,
+          });
+    void pending.then((url) => {
       if (!cancelled) setSrc(url);
     });
     return () => {
@@ -77,6 +97,9 @@ export function PortalSpeakerPhoto({
     storageBacked,
     legacy,
     speakerKey,
+    speaker.photoUrl,
+    speaker.photoStorageProvider,
+    speaker.photoStorageBucket,
     speaker.photoStoragePath,
   ]);
 

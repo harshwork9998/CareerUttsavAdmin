@@ -110,9 +110,19 @@ export async function checkInRegistrationApi(
     const error = new Error(message) as Error & {
       status?: number;
       code?: string;
+      student?: {
+        studentName: string;
+        registrationNumber: string;
+        college?: string;
+        classLabel?: string;
+        interestedStream?: string;
+      };
     };
     error.status = res.status;
     error.code = typeof payload.code === "string" ? payload.code : undefined;
+    if (payload.student && typeof payload.student === "object") {
+      error.student = payload.student as NonNullable<typeof error.student>;
+    }
     throw error;
   }
   return payload as RegistrationCheckInView;

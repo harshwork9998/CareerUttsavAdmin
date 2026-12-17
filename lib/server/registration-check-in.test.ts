@@ -113,6 +113,9 @@ describe("checkInRegistrationForApi (prisma)", () => {
     if (!result.ok) {
       expect(result.code).toBe("event_mismatch");
       expect(result.status).toBe(409);
+      expect(result.student?.studentName).toBe("Aarav Sharma");
+      expect(result.student?.registrationNumber).toBe("CU-BLR-2026-00042");
+      expect(result.student?.college).toBe("School");
     }
   });
 
@@ -134,6 +137,7 @@ describe("checkInRegistrationForApi (prisma)", () => {
       expect(result.data.alreadyCheckedIn).toBe(false);
       expect(result.data.status).toBe("Checked In");
       expect(result.data.checkInTime).toBeDefined();
+      expect(result.data.college).toBe("School");
     }
   });
 

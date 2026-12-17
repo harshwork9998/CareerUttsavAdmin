@@ -11,6 +11,22 @@ export function maskPhoneForCheckIn(phone: string | undefined): string | undefin
   return `******${last4}`;
 }
 
+function optionalText(value: string | undefined): string | undefined {
+  const trimmed = value?.trim() ?? "";
+  return trimmed || undefined;
+}
+
+function collegeForCheckIn(registration: Registration): string | undefined {
+  if (isStudentRegistration(registration)) return optionalText(registration.college);
+  if (registration.kind === "school") return optionalText(registration.schoolName);
+  return undefined;
+}
+
+function streamForCheckIn(registration: Registration): string | undefined {
+  if (!isStudentRegistration(registration)) return undefined;
+  return optionalText(registration.interestedStream);
+}
+
 function classLabelForCheckIn(registration: Registration): string | undefined {
   if (isStudentRegistration(registration)) {
     return canonicalizeClassLabel(registration.classLabel) || undefined;
@@ -39,6 +55,8 @@ export function registrationToCheckInView(
     registrationNumber: registration.registrationNumber,
     studentName: getRegistrationDisplayName(registration),
     classLabel: classLabelForCheckIn(registration),
+    college: collegeForCheckIn(registration),
+    interestedStream: streamForCheckIn(registration),
     phoneMasked: maskPhoneForCheckIn(phoneForCheckIn(registration)),
     status: alreadyCheckedIn ? registration.status : "Checked In",
     checkInTime: attendance?.checkedInAt ?? registration.checkInTime,
@@ -46,5 +64,21 @@ export function registrationToCheckInView(
     eventId: registration.eventId,
     eventTitle: registration.eventTitle,
     alreadyCheckedIn,
+  };
+}
+
+export function registrationCheckInStudentSummary(registration: Registration): {
+  studentName: string;
+  registrationNumber: string;
+  college?: string;
+  classLabel?: string;
+  interestedStream?: string;
+} {
+  return {
+    studentName: getRegistrationDisplayName(registration),
+    registrationNumber: registration.registrationNumber,
+    college: collegeForCheckIn(registration),
+    classLabel: classLabelForCheckIn(registration),
+    interestedStream: streamForCheckIn(registration),
   };
 }

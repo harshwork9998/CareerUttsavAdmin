@@ -26,7 +26,7 @@ describe("admin speaker photograph field", () => {
     expect(field).not.toContain("id: payload?.speakerId");
     expect(dialog).toContain("onFocusOutside");
     expect(dialog).toContain("onPointerDownOutside");
-    expect(dialog).toContain("const { id: _ignoredSpeakerId, ...details } = patch");
+    expect(dialog).toContain("speakerDetailPatch(patch)");
     expect(dialog).toContain("<AdminSeminarSpeakerPhotoField");
     expect(dialog).toContain("Speaker photograph (optional)");
   });

@@ -22,7 +22,11 @@ export async function POST(request: Request) {
 
   if (!result.ok) {
     return NextResponse.json(
-      { error: result.message, code: result.code },
+      {
+        error: result.message,
+        code: result.code,
+        ...(result.student ? { student: result.student } : {}),
+      },
       { status: result.status, headers: NO_STORE_HEADERS }
     );
   }

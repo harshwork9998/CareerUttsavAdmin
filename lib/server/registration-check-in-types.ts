@@ -12,6 +12,8 @@ export type RegistrationCheckInView = {
   registrationNumber: string;
   studentName: string;
   classLabel?: string;
+  college?: string;
+  interestedStream?: string;
   phoneMasked?: string;
   status: RegistrationStatus;
   checkInTime?: string;
@@ -35,4 +37,11 @@ export type RegistrationCheckInServiceResult =
       code: RegistrationCheckInErrorCode;
       message: string;
       status: number;
+      student?: {
+        studentName: string;
+        registrationNumber: string;
+        college?: string;
+        classLabel?: string;
+        interestedStream?: string;
+      };
     };

@@ -4,7 +4,10 @@ import { resolveRegistration } from "@/lib/enrich-registration";
 import { istCalendarDate } from "@/lib/registration-attendance";
 import { listEventsForApi } from "@/lib/server/event-service";
 import type { RoleName } from "@/types";
-import { registrationToCheckInView } from "@/lib/server/registration-check-in-map";
+import {
+  registrationCheckInStudentSummary,
+  registrationToCheckInView,
+} from "@/lib/server/registration-check-in-map";
 import type {
   RegistrationCheckInPayload,
   RegistrationCheckInServiceResult,
@@ -80,6 +83,7 @@ async function jsonCheckInRegistration(input: {
       code: "event_mismatch",
       message: "This registration belongs to a different event",
       status: 409,
+      student: registrationCheckInStudentSummary(existing),
     };
   }
 
@@ -183,11 +187,12 @@ export async function checkInRegistrationForApi(
       return {
         ok: false,
         code: "event_mismatch",
-        message: "This registration belongs to a different event",
-        status: 409,
-      };
-    }
-    const alreadyCheckedIn = result.outcome === "already_checked_in";
+      message: "This registration belongs to a different event",
+      status: 409,
+      student: registrationCheckInStudentSummary(result.registration),
+    };
+  }
+  const alreadyCheckedIn = result.outcome === "already_checked_in";
     return {
       ok: true,
       data: registrationToCheckInView(result.registration, alreadyCheckedIn, {
