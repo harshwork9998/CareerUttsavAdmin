@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   CalendarDays,
+  ClipboardList,
   GraduationCap,
   Handshake,
   LayoutDashboard,
@@ -45,6 +46,7 @@ import {
 const ICON_MAP: Record<string, LucideIcon> = {
   LayoutDashboard,
   CalendarDays,
+  ClipboardList,
   Users,
   Megaphone,
   GraduationCap,

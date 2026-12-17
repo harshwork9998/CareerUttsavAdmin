@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { requireAdminUser } from "@/lib/server/admin-auth";
+import { requireSuperuser } from "@/lib/server/admin-auth";
 import {
   employeeIssuanceByMobile,
   listUniversityCouponCards,
@@ -12,7 +12,7 @@ import { createCouponEmployee, listCouponEmployees } from "@/lib/server/coupons/
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const auth = await requireAdminUser();
+  const auth = await requireSuperuser();
   if (auth instanceof NextResponse) return auth;
   const url = new URL(request.url);
   const search = url.searchParams.get("q") ?? "";
@@ -55,7 +55,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const auth = await requireAdminUser();
+  const auth = await requireSuperuser();
   if (auth instanceof NextResponse) return auth;
   const body = (await request.json()) as {
     name?: string;

@@ -1,18 +1,18 @@
 import { NextResponse } from "next/server";
 
-import { requireAdminUser } from "@/lib/server/admin-auth";
+import { requireSuperuser } from "@/lib/server/admin-auth";
 import { createEmployeeGroup, listEmployeeGroups } from "@/lib/server/coupons/employee-group-store";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const auth = await requireAdminUser();
+  const auth = await requireSuperuser();
   if (auth instanceof NextResponse) return auth;
   return NextResponse.json(await listEmployeeGroups());
 }
 
 export async function POST(request: Request) {
-  const auth = await requireAdminUser();
+  const auth = await requireSuperuser();
   if (auth instanceof NextResponse) return auth;
   const body = (await request.json()) as { name?: string };
   const result = await createEmployeeGroup(body.name ?? "");

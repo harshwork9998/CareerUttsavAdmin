@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { requireAdminUser } from "@/lib/server/admin-auth";
+import { requireSuperuser } from "@/lib/server/admin-auth";
 import { softDeleteCouponEmployee, updateCouponEmployee } from "@/lib/server/coupons/employee-store";
 
 export const dynamic = "force-dynamic";
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 type RouteContext = { params: Promise<{ id: string }> };
 
 export async function PATCH(request: Request, context: RouteContext) {
-  const auth = await requireAdminUser();
+  const auth = await requireSuperuser();
   if (auth instanceof NextResponse) return auth;
   const { id } = await context.params;
   const body = (await request.json()) as {
@@ -25,7 +25,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 }
 
 export async function DELETE(_request: Request, context: RouteContext) {
-  const auth = await requireAdminUser();
+  const auth = await requireSuperuser();
   if (auth instanceof NextResponse) return auth;
   const { id } = await context.params;
   const result = await softDeleteCouponEmployee(id);

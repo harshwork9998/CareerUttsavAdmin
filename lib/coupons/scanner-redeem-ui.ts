@@ -10,7 +10,9 @@ export type FoodScannerRedeemOutcome =
   | "refreshment_blocked_hours"
   | "organizer_cooldown"
   | "wrong_zone"
-  | "operator_unassigned";
+  | "operator_unassigned"
+  | "not_issued"
+  | "revoked";
 
 export type FoodScannerServing =
   | "LUNCH"
@@ -40,6 +42,8 @@ export function foodScannerSuccessHeadline(
   result: FoodScannerResult,
   success: boolean
 ): string {
+  if (result.outcome === "not_issued") return "Coupon not issued";
+  if (result.outcome === "revoked") return "Coupon revoked";
   if (result.outcome === "operator_unassigned") {
     return "Food zone not assigned";
   }
@@ -75,7 +79,9 @@ export function foodScannerIsErrorPanel(result: FoodScannerResult): boolean {
     result.outcome === "wrong_zone" ||
     result.outcome === "operator_unassigned" ||
     result.outcome === "refreshment_blocked_hours" ||
-    result.outcome === "already_redeemed"
+    result.outcome === "already_redeemed" ||
+    result.outcome === "not_issued" ||
+    result.outcome === "revoked"
   );
 }
 

@@ -85,6 +85,25 @@ function resolveSeminarIdForInterestTitle(
   return fuzzy?.id ?? null;
 }
 
+function seminarRowsForIds(
+  registrationId: string,
+  seminarIds: string[],
+  seminars: Array<{ id: string; title: string; date?: string | null }>
+): Prisma.RegistrationSeminarCreateManyInput[] {
+  return seminarIds.map((seminarId, index) => {
+    const seminar = seminars.find((row) => row.id === seminarId);
+    if (!seminar) {
+      throw new Error("ON_SPOT_SEMINAR");
+    }
+    return {
+      id: `rsem-${registrationId}-${index + 1}`,
+      registrationId,
+      seminarId: seminar.id,
+      seminarTitle: seminar.title,
+    };
+  });
+}
+
 function buildSeminarRows(
   registrationId: string,
   seminarInterests: string[] | undefined,
@@ -401,6 +420,19 @@ function prismaStudentBaseWhere(input: {
   };
 }
 
+export async function findPrismaRegistrationByTrackingCode(input: {
+  eventId: string;
+  attributionTrackingCode: string;
+}): Promise<Registration | null> {
+  const code = input.attributionTrackingCode.trim();
+  if (!code) return null;
+  const record = await prisma.registration.findFirst({
+    where: { eventId: input.eventId, attributionTrackingCode: code },
+    include: registrationInclude,
+  });
+  return record ? mapPrismaRegistrationToApi(record) : null;
+}
+
 export async function findPrismaStudentByPhone(input: {
   eventId?: string;
   phone?: string;
@@ -487,6 +519,10 @@ export async function createPrismaRegistration(
     attribution?: RegistrationAttributionSnapshot | null;
     blankOptionalsAsNull?: boolean;
     bulkImportId?: string | null;
+    /** On-spot selections. Titles are taken from these event seminars. */
+    seminarIds?: string[];
+    /** When set, attendance for this IST instant is written in the same transaction. */
+    attendance?: { now: Date; operatorId: string | null; expectedDate: string };
   }
 ): Promise<Registration> {
   const now = new Date();
@@ -495,7 +531,7 @@ export async function createPrismaRegistration(
 
   const seminars = await prisma.seminar.findMany({
     where: { eventId: event.id },
-    select: { id: true, title: true },
+    select: { id: true, title: true, date: true },
   });
 
   if (input.kind !== "student") {
@@ -519,10 +555,24 @@ export async function createPrismaRegistration(
   }
 
   const created = await prisma.$transaction(async (tx) => {
+    if (options?.seminarIds && options.attendance) {
+      const locked = await tx.seminar.findMany({
+        where: { eventId: event.id, id: { in: options.seminarIds } },
+        select: { id: true, date: true },
+      });
+      if (locked.length !== options.seminarIds.length) {
+        throw new Error("ON_SPOT_SEMINAR");
+      }
+      if (locked.some((row) => row.date !== options.attendance?.expectedDate)) {
+        throw new Error("ON_SPOT_SEMINAR_DATE");
+      }
+    }
     const registrationNumber = await allocateRegistrationNumber(tx, prefix);
     const seminarRows =
       input.kind === "student"
-        ? buildSeminarRows(id, input.seminarInterests, seminars)
+        ? options?.seminarIds
+          ? seminarRowsForIds(id, options.seminarIds, seminars)
+          : buildSeminarRows(id, input.seminarInterests, seminars)
         : [];
 
     const source = input.kind === "student" ? (options?.source ?? "UNKNOWN") : "UNKNOWN";
@@ -559,6 +609,31 @@ export async function createPrismaRegistration(
       });
     }
 
+    if (options?.attendance) {
+      const attendanceNow = options.attendance.now;
+      const attendanceDate = istCalendarDate(attendanceNow);
+      if (attendanceDate !== options.attendance.expectedDate) {
+        throw new Error("ON_SPOT_DATE_MISMATCH");
+      }
+      await tx.registrationAttendance.create({
+        data: {
+          id: generateId(),
+          registrationId: id,
+          attendanceDate: attendanceDateForStorage(attendanceDate),
+          checkedInAt: attendanceNow,
+          operatorId: options.attendance.operatorId,
+        },
+      });
+      await tx.registration.update({
+        where: { id },
+        data: {
+          status: PrismaRegistrationStatus.CheckedIn,
+          checkInTime: attendanceNow,
+          updatedAt: attendanceNow,
+        },
+      });
+    }
+
     if (input.kind === "student") {
       await finalizeRegistrationAttemptsWithClient(tx, {
         attemptId: options?.attemptId,
@@ -572,7 +647,7 @@ export async function createPrismaRegistration(
       });
     }
 
-    if (seminarRows.length > 0) {
+    if (seminarRows.length > 0 || options?.attendance) {
       return tx.registration.findUniqueOrThrow({
         where: { id },
         include: registrationInclude,

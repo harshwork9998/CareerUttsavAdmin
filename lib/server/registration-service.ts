@@ -36,6 +36,8 @@ import {
   resolveStudentRegistrationAttemptForCompletion,
 } from "@/lib/server/registration-attempt-attribution";
 import { isPrismaRegistrationPersistence } from "@/lib/server/registration-persistence-mode";
+import { prisma } from "@/lib/server/prisma";
+import { validateOnSpotStudent } from "@/lib/on-spot/validation";
 import {
   createPrismaRegistration,
   deletePrismaRegistration,
@@ -213,7 +215,7 @@ function duplicatePayload(
   };
 }
 
-function scheduleStudentWelcomeEmail(registration: Registration): void {
+export function scheduleStudentWelcomeEmail(registration: Registration): void {
   if (!isStudentRegistration(registration)) return;
   if (!registration.email?.trim()) return;
 
@@ -282,6 +284,17 @@ export type StudentRegistrationCreateOptions = {
     /** Already loaded for this batch. Avoids reading the full event catalog per student. */
     catalogEvent?: Event;
   };
+  /** Event-day registration. Email stays optional and WhatsApp growth is not scheduled. */
+  onSpot?: {
+    operationId: string;
+    seminarIds: string[];
+    expectedDate: string;
+    now: Date;
+    operatorId: string | null;
+    sendConfirmationEmail: boolean;
+    /** True only when this call is a verified replay of a committed operation. */
+    replay?: boolean;
+  };
 };
 
 async function resolveStudentAttributionForCreate(
@@ -290,6 +303,13 @@ async function resolveStudentAttributionForCreate(
   attempt: Awaited<ReturnType<typeof getRegistrationAttempt>> | null
 ): Promise<RegistrationAttributionSnapshot | null> {
   if (options.bulkImport) return options.bulkImport.attribution;
+  if (options.onSpot) {
+    return {
+      leadSource: "On-Spot Registration",
+      leadSubSource: "Event day",
+      attributionTrackingCode: options.onSpot.operationId,
+    };
+  }
   if (options.isAdminRequest) return null;
   if (options.attributionSnapshot) return options.attributionSnapshot;
 
@@ -373,6 +393,48 @@ export async function createStudentRegistration(
       };
     }
     validated = { data: evaluation.data };
+  } else if (options.onSpot) {
+    const seminarRows = isPrismaRegistrationPersistence()
+      ? await prisma.seminar.findMany({
+          where: { eventId: requestedEventId },
+          select: {
+            id: true,
+            eventId: true,
+            title: true,
+            date: true,
+            startTime: true,
+            endTime: true,
+            hall: true,
+          },
+        })
+      : [];
+    const onSpotResult = validateOnSpotStudent({
+      eventId: requestedEventId,
+      studentName: body.studentName ?? "",
+      email: body.email ?? "",
+      phone: body.phone ?? "",
+      college: body.college ?? "",
+      classLabel: body.classLabel ?? "",
+      interestedStream: body.interestedStream ?? "",
+      board: body.board ?? "",
+      gender: body.gender ?? "",
+      city: body.city ?? "",
+      parentPhone: body.parentPhone ?? "",
+      seminarIds: options.onSpot.seminarIds,
+      selectedDate: options.onSpot.expectedDate,
+      seminars: seminarRows,
+      now: options.onSpot.now,
+    });
+    if (!onSpotResult.ok) {
+      return {
+        ok: false,
+        error: {
+          status: onSpotResult.status,
+          body: { error: onSpotResult.error, code: onSpotResult.code },
+        },
+      };
+    }
+    validated = { data: onSpotResult.data };
   } else {
     const result = validateRegistrationCreate({ ...body, kind: "student" }, events);
     if (!result.ok) {
@@ -399,7 +461,9 @@ export async function createStudentRegistration(
   }
 
   const bypassPhoneVerification =
-    options.isAdminRequest || options.trustedInternalRegistration;
+    options.isAdminRequest ||
+    options.trustedInternalRegistration ||
+    Boolean(options.onSpot);
 
   if (!bypassPhoneVerification) {
     const token = options.phoneVerificationToken?.trim() ?? "";
@@ -470,11 +534,12 @@ export async function createStudentRegistration(
     attemptId = newest?.id ?? null;
     linkedAttempt = newest ?? null;
     attemptLastStep = undefined;
-  } else if (options.isAdminRequest || options.trustedInternalRegistration) {
-    source = resolveCompletedStudentSource(options);
-    attemptId = options.isAdminRequest
-      ? null
-      : options.attemptId?.trim() || null;
+  } else if (options.onSpot || options.isAdminRequest || options.trustedInternalRegistration) {
+    source = options.onSpot ? "DIRECT_ENTRY" : resolveCompletedStudentSource(options);
+    attemptId =
+      options.onSpot || options.isAdminRequest
+        ? null
+        : options.attemptId?.trim() || null;
     attemptLastStep = attemptLastStepForSource(source);
     if (attemptId) {
       linkedAttempt = await getRegistrationAttempt(attemptId);
@@ -530,14 +595,58 @@ export async function createStudentRegistration(
         attemptId,
         attemptLastStep,
         attribution,
-        blankOptionalsAsNull: Boolean(options.bulkImport),
+        blankOptionalsAsNull: Boolean(options.bulkImport || options.onSpot),
         bulkImportId: options.bulkImport?.bulkImportId ?? null,
+        seminarIds: options.onSpot?.seminarIds,
+        attendance: options.onSpot
+          ? {
+              now: options.onSpot.now,
+              operatorId: options.onSpot.operatorId,
+              expectedDate: options.onSpot.expectedDate,
+            }
+          : undefined,
       });
-      if (!options.bulkImport?.suppressEmail) {
+      const sendConfirmation = options.onSpot
+        ? options.onSpot.sendConfirmationEmail && !options.onSpot.replay
+        : !options.bulkImport?.suppressEmail;
+      if (sendConfirmation) {
         scheduleStudentWelcomeEmail(created);
       }
       return { ok: true, registration: created };
     } catch (error) {
+      if (error instanceof Error && error.message === "ON_SPOT_SEMINAR") {
+        return {
+          ok: false,
+          error: {
+            status: 400,
+            body: { error: "One or more seminars are not available.", code: "seminar_date" },
+          },
+        };
+      }
+      if (error instanceof Error && error.message === "ON_SPOT_SEMINAR_DATE") {
+        return {
+          ok: false,
+          error: {
+            status: 400,
+            body: {
+              error: "One or more seminars are not scheduled on the selected date.",
+              code: "seminar_date",
+            },
+          },
+        };
+      }
+      if (error instanceof Error && error.message === "ON_SPOT_DATE_MISMATCH") {
+        return {
+          ok: false,
+          error: {
+            status: 409,
+            body: {
+              error: "On-Spot Registration is not currently available for the selected date.",
+              code: "date_unavailable",
+            },
+          },
+        };
+      }
       if (isPrismaUniqueConstraintError(error)) {
         return {
           ok: false,

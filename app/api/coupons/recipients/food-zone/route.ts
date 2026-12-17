@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { parseFoodZoneInput } from "@/lib/coupons/food-zone";
-import { requireAdminUser } from "@/lib/server/admin-auth";
+import { requireSuperuser } from "@/lib/server/admin-auth";
 import {
   assignRecipientFoodZones,
   bulkSetRecipientFoodZone,
@@ -11,7 +11,7 @@ import {
 export const dynamic = "force-dynamic";
 
 export async function PATCH(request: Request) {
-  const auth = await requireAdminUser();
+  const auth = await requireSuperuser();
   if (auth instanceof NextResponse) return auth;
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") {

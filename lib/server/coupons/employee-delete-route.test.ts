@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const requireAdminUser = vi.fn();
+const requireSuperuser = vi.fn();
 const softDeleteCouponEmployee = vi.fn();
 const softDeleteCouponEmployees = vi.fn();
 
 vi.mock("@/lib/server/admin-auth", () => ({
-  requireAdminUser: () => requireAdminUser(),
+  requireSuperuser: () => requireSuperuser(),
 }));
 
 vi.mock("@/lib/server/coupons/employee-store", () => ({
@@ -21,7 +21,7 @@ describe("employee delete routes", () => {
   });
 
   it("rejects food operators from deleting employees", async () => {
-    requireAdminUser.mockResolvedValue(
+    requireSuperuser.mockResolvedValue(
       NextResponse.json({ error: "Forbidden" }, { status: 403 })
     );
     const { DELETE } = await import("@/app/api/coupons/employees/[id]/route");
@@ -32,7 +32,7 @@ describe("employee delete routes", () => {
   });
 
   it("deletes one employee", async () => {
-    requireAdminUser.mockResolvedValue({ user: { id: "admin-1", role: "user" } });
+    requireSuperuser.mockResolvedValue({ user: { id: "admin-1", role: "user" } });
     softDeleteCouponEmployee.mockResolvedValue({ ok: true });
     const { DELETE } = await import("@/app/api/coupons/employees/[id]/route");
     const response = await DELETE(new Request("http://localhost"), {
@@ -43,7 +43,7 @@ describe("employee delete routes", () => {
   });
 
   it("bulk deletes requested ids", async () => {
-    requireAdminUser.mockResolvedValue({ user: { id: "admin-1", role: "user" } });
+    requireSuperuser.mockResolvedValue({ user: { id: "admin-1", role: "user" } });
     softDeleteCouponEmployees.mockResolvedValue({ deletedIds: ["a", "b"], notFoundIds: ["c"] });
     const { POST } = await import("@/app/api/coupons/employees/delete/route");
     const response = await POST(

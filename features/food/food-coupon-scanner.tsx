@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { useRouter } from "next/navigation";
 import { Html5Qrcode } from "html5-qrcode";
 import { CheckCircle2, CircleX } from "lucide-react";
@@ -19,7 +19,9 @@ import {
 } from "@/lib/coupons/scanner-redeem-ui";
 import { formatAttendanceDateLabel } from "@/lib/registration-attendance";
 import { formatDateTimeKolkata } from "@/lib/utils";
+import { foodManualNextRecipient, type FoodSearchResult } from "@/lib/coupons/food-manual-search";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useAuthStore } from "@/store/auth-store";
 
 type RedeemResponse = {
@@ -34,6 +36,10 @@ type RedeemResponse = {
   message?: string;
   recipientZone?: FoodZone;
   unlimited?: boolean;
+};
+
+type ManualSearchState = Omit<ReturnType<typeof foodManualNextRecipient>, "result"> & {
+  result: RedeemResponse | { outcome: "network" } | null;
 };
 
 const SCANNER_ID = "food-coupon-scanner";
@@ -51,6 +57,12 @@ export function FoodCouponScanner() {
   const retryRef = useRef(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [result, setResult] = useState<RedeemResponse | { outcome: "network" } | null>(null);
+  const [mode, setMode] = useState<"qr" | "search">("qr");
+  const [manual, setManual] = useState<ManualSearchState>(foodManualNextRecipient());
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const searchRequestRef = useRef(0);
+  const manualKeyRef = useRef<string | null>(null);
+  const manualBusyRef = useRef(false);
 
   const scannerContext = useQuery({
     queryKey: ["food-scanner-context"],
@@ -150,11 +162,46 @@ export function FoodCouponScanner() {
   }, [processPayload, stopScanner]);
 
   useEffect(() => {
+    if (mode !== "qr") {
+      void stopScanner();
+      return;
+    }
     void startScanner();
     return () => {
       void stopScanner();
     };
-  }, [startScanner, stopScanner]);
+  }, [mode, startScanner, stopScanner]);
+
+  useEffect(() => {
+    if (mode !== "search" || manual.result || !manual.focusSearch) return;
+    searchInputRef.current?.focus();
+  }, [mode, manual.focusSearch, manual.result]);
+
+  useEffect(() => {
+    if (mode !== "search" || manual.result) return;
+    const query = manual.query.trim();
+    if (query.length < 2) {
+      setManual((current) => ({ ...current, results: [] }));
+      return;
+    }
+    const requestId = ++searchRequestRef.current;
+    const timer = window.setTimeout(() => {
+      void fetch(`/api/coupons/search?q=${encodeURIComponent(query)}`)
+        .then((response) => response.json())
+        .then((body: { results?: FoodSearchResult[] }) => {
+          if (requestId !== searchRequestRef.current) return;
+          setManual((current) =>
+            current.query.trim() === query ? { ...current, results: body.results ?? [] } : current
+          );
+        })
+        .catch(() => {
+          if (requestId === searchRequestRef.current) {
+            setManual((current) => ({ ...current, results: [] }));
+          }
+        });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [manual.query, mode, manual.result]);
 
   const success =
     result && result.outcome !== "network" ? foodScannerIsSuccessfulRedemption(result) : false;
@@ -188,9 +235,85 @@ export function FoodCouponScanner() {
         </Button>
       </div>
       <div className="mx-auto max-w-lg space-y-4 px-4 py-4">
-        <div id={SCANNER_ID} className="overflow-hidden rounded-2xl border bg-black" />
-        {cameraError ? <p className="text-sm text-destructive">{cameraError}</p> : null}
-        {result ? (
+        <div className="grid grid-cols-2 gap-2">
+          <Button type="button" variant={mode === "qr" ? "default" : "outline"} onClick={() => setMode("qr")}>
+            Scan QR
+          </Button>
+          <Button
+            type="button"
+            variant={mode === "search" ? "default" : "outline"}
+            onClick={() => {
+              setMode("search");
+              setResult(null);
+            }}
+          >
+            Manual Search
+          </Button>
+        </div>
+        <div id={SCANNER_ID} className={mode === "qr" ? "overflow-hidden rounded-2xl border bg-black" : "hidden"} />
+        {mode === "qr" && cameraError ? <p className="text-sm text-destructive">{cameraError}</p> : null}
+        {mode === "search" ? (
+          <ManualSearch
+            inputRef={searchInputRef}
+            manual={manual}
+            onQuery={(query) => {
+              searchRequestRef.current += 1;
+              setManual((current) => ({
+                ...current,
+                query,
+                selectedMobile: null,
+                pendingMeal: null,
+                result: null,
+                focusSearch: false,
+              }));
+            }}
+            onSelect={(mobile) =>
+              setManual((current) => ({
+                ...current,
+                selectedMobile: mobile,
+                pendingMeal: null,
+              }))
+            }
+            onMeal={(meal) => setManual((current) => ({ ...current, pendingMeal: meal }))}
+            onConfirm={() => {
+              const selected = manual.results.find((row) => row.mobileLast10 === manual.selectedMobile);
+              if (!selected || !manual.pendingMeal || manualBusyRef.current) return;
+              manualBusyRef.current = true;
+              const key = manualKeyRef.current ?? crypto.randomUUID();
+              manualKeyRef.current = key;
+              void fetch("/api/coupons/redeem-manual", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  mobileLast10: selected.mobileLast10,
+                  meal: manual.pendingMeal,
+                  idempotencyKey: key,
+                }),
+              })
+                .then(async (response) => {
+                  if (!response.ok && response.status >= 500) {
+                    setManual((current) => ({ ...current, result: { outcome: "network" } }));
+                    return;
+                  }
+                  const body = (await response.json()) as RedeemResponse;
+                  manualKeyRef.current = null;
+                  setManual((current) => ({ ...current, result: body, pendingMeal: null }));
+                })
+                .catch(() => {
+                  setManual((current) => ({ ...current, result: { outcome: "network" } }));
+                })
+                .finally(() => {
+                  manualBusyRef.current = false;
+                });
+            }}
+            onNext={() => {
+              searchRequestRef.current += 1;
+              manualKeyRef.current = null;
+              setManual({ ...foodManualNextRecipient(), focusSearch: true });
+            }}
+          />
+        ) : null}
+        {mode === "qr" && result ? (
           <ResultPanel
             result={result}
             success={success}
@@ -200,7 +323,7 @@ export function FoodCouponScanner() {
             serving={serving}
           />
         ) : null}
-        <Button
+        {mode === "qr" ? <Button
           type="button"
           className="w-full"
           size="lg"
@@ -213,7 +336,7 @@ export function FoodCouponScanner() {
           }}
         >
           {result && "unlimited" in result && result.unlimited ? "Scan another serving" : "Scan next coupon"}
-        </Button>
+        </Button> : null}
       </div>
     </div>
   );
@@ -272,9 +395,15 @@ function ResultPanel({
         {result.outcome === "refreshment_blocked_hours" ? (
           <p className="mt-2 text-sm">Refreshment is not served from 12:30 PM until 3:00 PM IST.</p>
         ) : null}
-        {(result.outcome === "invalid" || result.outcome === "unknown") && (
+        {(result.outcome === "invalid" || result.outcome === "unknown" || result.outcome === "not_issued" || result.outcome === "revoked") && (
           <p className="mt-2 text-sm">
-            {result.outcome === "unknown" ? "This number has no active coupon." : "Invalid QR code."}
+            {result.outcome === "not_issued"
+              ? "Coupon not issued. Please contact the administrator."
+              : result.outcome === "revoked"
+                ? "This coupon is no longer valid."
+                : result.outcome === "unknown"
+                  ? "This number has no active coupon."
+                  : "Invalid QR code."}
           </p>
         )}
         {result.outcome === "registration_qr" ? (
@@ -320,6 +449,113 @@ function ResultPanel({
       ) : null}
       {result.redeemedAt ? (
         <p className="text-sm">{formatDateTimeKolkata(result.redeemedAt)} IST</p>
+      ) : null}
+    </div>
+  );
+}
+
+function ManualSearch({
+  inputRef,
+  manual,
+  onQuery,
+  onSelect,
+  onMeal,
+  onConfirm,
+  onNext,
+}: {
+  inputRef: RefObject<HTMLInputElement | null>;
+  manual: ManualSearchState;
+  onQuery: (query: string) => void;
+  onSelect: (mobile: string) => void;
+  onMeal: (meal: "LUNCH" | "SNACKS") => void;
+  onConfirm: () => void;
+  onNext: () => void;
+}) {
+  const selected = manual.results.find((row) => row.mobileLast10 === manual.selectedMobile) ?? null;
+  if (manual.result) {
+    const success = manual.result.outcome === "redeemed";
+    const network = manual.result.outcome === "network";
+    return (
+      <div className="space-y-3">
+        {network ? (
+          <div className="rounded-2xl border-4 border-amber-700 bg-amber-50 p-4 text-amber-950">
+            <p className="text-lg font-semibold">Connection problem</p>
+            <p className="text-sm">The redemption was not confirmed. Retry uses the same confirmation.</p>
+            <Button type="button" className="mt-3 h-12 w-full" onClick={onConfirm}>
+              Retry
+            </Button>
+          </div>
+        ) : success ? (
+          <div className="rounded-2xl border-4 border-emerald-700 bg-emerald-600 p-5 text-center text-white">
+            <p className="text-2xl font-bold">Redeemed</p>
+            <p className="mt-2 text-xl font-semibold">
+              {"recipientName" in manual.result ? manual.result.recipientName : ""}
+            </p>
+            <p>{"institution" in manual.result ? manual.result.institution : ""}</p>
+          </div>
+        ) : (
+          <div className="rounded-2xl border-4 border-red-700 bg-red-600 p-5 text-center text-white">
+            <p className="text-xl font-bold">
+              {"message" in manual.result && manual.result.message
+                ? manual.result.message
+                : manual.result.outcome === "not_issued"
+                  ? "Coupon not issued. Please contact the administrator."
+                  : "Not redeemed"}
+            </p>
+          </div>
+        )}
+        <Button type="button" className="h-14 w-full text-base" onClick={onNext}>
+          Next Recipient
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div className="space-y-3">
+      <Input
+        ref={inputRef}
+        value={manual.query}
+        placeholder="Name or mobile number"
+        onChange={(event) => onQuery(event.target.value)}
+      />
+      {manual.results.map((row) => (
+        <button
+          key={row.mobileLast10}
+          type="button"
+          className={`w-full rounded-xl border p-3 text-left ${
+            row.mobileLast10 === manual.selectedMobile ? "border-emerald-700 bg-emerald-50" : ""
+          }`}
+          onClick={() => onSelect(row.mobileLast10)}
+        >
+          <p className="font-semibold">{row.name}</p>
+          <p className="font-mono text-sm">{row.mobileNumber}</p>
+          <p className="text-sm">{row.institution}</p>
+          <p className="text-sm">{row.designation}</p>
+          <p className="text-sm">{row.foodZoneLabel}</p>
+          <p className="text-sm">Lunch: {row.lunch.label}</p>
+          <p className="text-sm">Refreshments: {row.refreshments.label}</p>
+        </button>
+      ))}
+      {selected && manual.pendingMeal ? (
+        <div className="rounded-xl border p-3 text-sm">
+          <p className="font-semibold">
+            Confirm {manual.pendingMeal === "LUNCH" ? "Lunch" : "Refreshments"}
+          </p>
+          <p>{selected.name}</p>
+          <p>{selected.institution}</p>
+          <Button type="button" className="mt-3 h-12 w-full" onClick={onConfirm}>
+            Confirm redemption
+          </Button>
+        </div>
+      ) : selected ? (
+        <div className="grid grid-cols-2 gap-2">
+          <Button type="button" variant="outline" onClick={() => onMeal("LUNCH")}>
+            Lunch
+          </Button>
+          <Button type="button" variant="outline" onClick={() => onMeal("SNACKS")}>
+            Refreshments
+          </Button>
+        </div>
       ) : null}
     </div>
   );

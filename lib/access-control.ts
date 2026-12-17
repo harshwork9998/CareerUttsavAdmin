@@ -3,11 +3,11 @@ import type { RoleName, User } from "@/types";
 
 export type NavItem = (typeof NAV_ITEMS)[number];
 
-/** Routes a normal user can access (registrations, partners, coupons, seminars). */
+/** Routes a normal user can access. */
 export const USER_ALLOWED_HREFS = [
   "/registrations",
+  "/on-spot-registration",
   "/partners",
-  "/coupons",
   "/seminars",
 ] as const;
 
@@ -31,7 +31,11 @@ export function canCheckInRegistrations(role: RoleName): boolean {
 }
 
 export function canRedeemFoodCoupons(role: RoleName): boolean {
-  return role === "user" || role === "superuser" || role === "food_operator";
+  return role === "superuser" || role === "food_operator";
+}
+
+export function canRegisterOnSpot(role: RoleName): boolean {
+  return role === "user" || role === "superuser";
 }
 
 export function getDefaultRouteForRole(role: RoleName): string {

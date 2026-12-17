@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server";
 
 import { employeeExportBuffer } from "@/lib/coupons/employees";
-import { requireAdminUser } from "@/lib/server/admin-auth";
+import { requireSuperuser } from "@/lib/server/admin-auth";
 import { listCouponEmployees } from "@/lib/server/coupons/employee-store";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
-  const auth = await requireAdminUser();
+  const auth = await requireSuperuser();
   if (auth instanceof NextResponse) return auth;
   const group = new URL(request.url).searchParams.get("group") ?? "all";
   const employees = await listCouponEmployees("", undefined, group);

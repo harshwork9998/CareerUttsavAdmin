@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const requireAdminUser = vi.fn();
+const requireSuperuser = vi.fn();
 
 vi.mock("@/lib/server/admin-auth", () => ({
-  requireAdminUser: () => requireAdminUser(),
+  requireSuperuser: () => requireSuperuser(),
 }));
 
 vi.mock("@/lib/server/coupons/directory", () => ({
@@ -45,11 +45,11 @@ vi.mock("@/lib/server/coupons/dispatch", () => ({
 
 describe("coupon management routes", () => {
   beforeEach(() => {
-    requireAdminUser.mockReset();
+    requireSuperuser.mockReset();
   });
 
   it("rejects a food operator before coupon data is read", async () => {
-    requireAdminUser.mockResolvedValue(
+    requireSuperuser.mockResolvedValue(
       NextResponse.json({ error: "Forbidden" }, { status: 403 })
     );
     const { GET } = await import("@/app/api/coupons/representatives/route");
@@ -58,7 +58,7 @@ describe("coupon management routes", () => {
   });
 
   it("rejects a gate operator from employee management", async () => {
-    requireAdminUser.mockResolvedValue(
+    requireSuperuser.mockResolvedValue(
       NextResponse.json({ error: "Forbidden" }, { status: 403 })
     );
     const { GET } = await import("@/app/api/coupons/employees/route");
@@ -67,7 +67,7 @@ describe("coupon management routes", () => {
   });
 
   it("prepares coupons without reporting a WhatsApp delivery or returning tokens", async () => {
-    requireAdminUser.mockResolvedValue({ user: { id: "admin-1", role: "user" } });
+    requireSuperuser.mockResolvedValue({ user: { id: "admin-1", role: "user" } });
     const { POST } = await import("@/app/api/coupons/issue/route");
     const response = await POST(
       new Request("http://localhost/api/coupons/issue", {
@@ -97,7 +97,7 @@ describe("coupon management routes", () => {
   });
 
   it("rejects a food operator from coupon sending", async () => {
-    requireAdminUser.mockResolvedValue(
+    requireSuperuser.mockResolvedValue(
       NextResponse.json({ error: "Forbidden" }, { status: 403 })
     );
     const { POST } = await import("@/app/api/coupons/send/route");

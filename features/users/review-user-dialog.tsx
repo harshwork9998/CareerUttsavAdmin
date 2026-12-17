@@ -83,8 +83,8 @@ export function ReviewUserDialog({
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
-              Superuser gets full access. User gets Registrations, Partners, and
-              Seminars only.
+              Superuser gets full access, including coupons. User gets Registrations,
+              On-Spot Registration, Partners, and Seminars.
             </p>
           </div>
 

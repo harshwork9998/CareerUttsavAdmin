@@ -11,6 +11,7 @@ export const NAV_ITEMS = [
   { title: "Dashboard", href: "/dashboard", icon: "LayoutDashboard" },
   { title: "Events", href: "/events", icon: "CalendarDays" },
   { title: "Registrations", href: "/registrations", icon: "Users" },
+  { title: "On-Spot Registration", href: "/on-spot-registration", icon: "ClipboardList" },
   { title: "Campaigns", href: "/campaigns", icon: "Megaphone" },
   { title: "Partners", href: "/partners", icon: "Handshake" },
   { title: "Coupons", href: "/coupons", icon: "Ticket" },
