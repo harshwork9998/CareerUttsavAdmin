@@ -17,9 +17,13 @@ import { PartnerFollowUpDialog } from "@/features/dashboard/partner-follow-up-di
 
 interface AdminLayoutProps {
   children: ReactNode;
+  foodCouponsEnabled?: boolean;
 }
 
-export function AdminLayout({ children }: AdminLayoutProps) {
+export function AdminLayout({
+  children,
+  foodCouponsEnabled = true,
+}: AdminLayoutProps) {
   const pathname = usePathname();
   const { mobileOpen, setMobileOpen } = useSidebarStore();
   const showSectionBack = Boolean(getSectionBackHref(pathname));
@@ -27,7 +31,7 @@ export function AdminLayout({ children }: AdminLayoutProps) {
   return (
     <div className="flex h-screen overflow-hidden bg-background">
       <div className="hidden lg:block">
-        <Sidebar />
+        <Sidebar foodCouponsEnabled={foodCouponsEnabled} />
       </div>
 
       <AnimatePresence>
@@ -49,7 +53,10 @@ export function AdminLayout({ children }: AdminLayoutProps) {
               transition={{ type: "spring", damping: 28, stiffness: 320 }}
               className="fixed inset-y-0 left-0 z-50 lg:hidden"
             >
-              <Sidebar onNavigate={() => setMobileOpen(false)} />
+              <Sidebar
+                foodCouponsEnabled={foodCouponsEnabled}
+                onNavigate={() => setMobileOpen(false)}
+              />
             </motion.div>
           </>
         )}

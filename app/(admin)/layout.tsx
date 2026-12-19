@@ -1,5 +1,8 @@
 import { AuthGuard } from "@/components/auth/auth-guard";
 import { AdminLayout } from "@/components/layout/admin-layout";
+import { foodCouponsEnabled } from "@/lib/coupons/food-coupons-enabled";
+
+export const dynamic = "force-dynamic";
 
 export default function AdminRouteLayout({
   children,
@@ -8,7 +11,7 @@ export default function AdminRouteLayout({
 }) {
   return (
     <AuthGuard>
-      <AdminLayout>{children}</AdminLayout>
+      <AdminLayout foodCouponsEnabled={foodCouponsEnabled()}>{children}</AdminLayout>
     </AuthGuard>
   );
 }

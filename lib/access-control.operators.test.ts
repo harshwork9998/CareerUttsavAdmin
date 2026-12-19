@@ -50,6 +50,18 @@ describe("operator access", () => {
     ]);
     expect(getNavItemsForRole("user").some((item) => item.href === "/coupons")).toBe(false);
     expect(getNavItemsForRole("superuser").some((item) => item.href === "/coupons")).toBe(true);
+    expect(
+      getNavItemsForRole("superuser", false).some((item) => item.href === "/coupons")
+    ).toBe(false);
+    expect(
+      getNavItemsForRole("superuser", true).some((item) => item.href === "/coupons")
+    ).toBe(true);
+    expect(getNavItemsForRole("user", false).map((item) => item.href)).toEqual([
+      "/registrations",
+      "/on-spot-registration",
+      "/partners",
+      "/seminars",
+    ]);
   });
 
   it("allows registration check-in for admin roles and gate operators only", () => {

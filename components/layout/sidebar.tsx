@@ -61,9 +61,14 @@ const HOVER_COLLAPSE_DELAY_MS = 220;
 interface SidebarProps {
   className?: string;
   onNavigate?: () => void;
+  foodCouponsEnabled?: boolean;
 }
 
-export function Sidebar({ className, onNavigate }: SidebarProps) {
+export function Sidebar({
+  className,
+  onNavigate,
+  foodCouponsEnabled = true,
+}: SidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
   const { collapsed } = useSidebarStore();
@@ -76,7 +81,7 @@ export function Sidebar({ className, onNavigate }: SidebarProps) {
   const forceExpanded = Boolean(onNavigate);
   const isPinnedOpen = forceExpanded || !collapsed;
   const showExpanded = isPinnedOpen || hoverExpanded;
-  const navItems = user ? getNavItemsForRole(user.role) : [];
+  const navItems = user ? getNavItemsForRole(user.role, foodCouponsEnabled) : [];
   const railWidth = 72;
   const expandedWidth = 260;
   const sidebarWidth = showExpanded ? expandedWidth : railWidth;

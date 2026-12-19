@@ -23,3 +23,9 @@ export function assertFoodCouponsEnabled(): void {
     throw new FoodCouponsDisabledError();
   }
 }
+
+export function couponsAdminRedirectPath(
+  enabled: boolean = foodCouponsEnabled()
+): "/dashboard" | null {
+  return enabled ? null : "/dashboard";
+}

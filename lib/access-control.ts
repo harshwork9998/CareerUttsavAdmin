@@ -45,9 +45,15 @@ export function getDefaultRouteForRole(role: RoleName): string {
   return "/registrations";
 }
 
-export function getNavItemsForRole(role: RoleName): NavItem[] {
+export function getNavItemsForRole(
+  role: RoleName,
+  foodCouponsEnabled = true
+): NavItem[] {
   const allowed = new Set<string>(ROUTES_BY_ROLE[role]);
   return NAV_ITEMS.filter((item) => {
+    if (item.href === "/coupons" && !foodCouponsEnabled) {
+      return false;
+    }
     if (item.href === CAMPAIGN_SUPERUSER_ONLY) {
       return role === "superuser";
     }

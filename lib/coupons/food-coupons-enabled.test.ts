@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   FOOD_COUPONS_DISABLED_MESSAGE,
   assertFoodCouponsEnabled,
+  couponsAdminRedirectPath,
   foodCouponsEnabled,
 } from "@/lib/coupons/food-coupons-enabled";
 
@@ -25,5 +26,10 @@ describe("food coupon kill switch", () => {
   it("throws the operator message when coupons are disabled", () => {
     process.env.FOOD_COUPONS_ENABLED = "false";
     expect(() => assertFoodCouponsEnabled()).toThrow(FOOD_COUPONS_DISABLED_MESSAGE);
+  });
+
+  it("sends the coupons admin page to the dashboard only while disabled", () => {
+    expect(couponsAdminRedirectPath(true)).toBeNull();
+    expect(couponsAdminRedirectPath(false)).toBe("/dashboard");
   });
 });
