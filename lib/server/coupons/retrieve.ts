@@ -8,6 +8,7 @@ import {
   uploadWhatsAppMedia,
 } from "@/lib/server/whatsapp/meta-client";
 import { maskWaId } from "@/lib/server/whatsapp/meta-webhook";
+import { foodCouponsEnabled } from "@/lib/coupons/food-coupons-enabled";
 import type { FoodCouponKeyword } from "@/lib/coupons/keyword";
 import { isEmployeeKeywordCouponAvailable } from "@/lib/server/coupons/employee-coupon-eligibility";
 import type { FoodZone } from "@/lib/coupons/food-zone";
@@ -79,6 +80,7 @@ export async function replyToFoodCouponKeyword(
   },
   deps: Partial<FoodCouponRetrieveDeps> = {}
 ): Promise<void> {
+  if (!foodCouponsEnabled()) return;
   const resolved: FoodCouponRetrieveDeps = { ...prismaRetrieveDeps, ...deps };
   const mobileLast10 = phoneLast10FromWaId(input.waId);
   const coupon = mobileLast10 ? await resolved.findCoupon(mobileLast10, input.meal) : null;

@@ -72,6 +72,7 @@ export function FoodCouponScanner() {
       return (await response.json()) as {
         foodOperatorZoneLabel: string | null;
         foodOperatorZone: FoodZone | null;
+        foodCouponsEnabled?: boolean;
       };
     },
   });
@@ -161,8 +162,10 @@ export function FoodCouponScanner() {
     }
   }, [processPayload, stopScanner]);
 
+  const couponsDisabled = scannerContext.data?.foodCouponsEnabled === false;
+
   useEffect(() => {
-    if (mode !== "qr") {
+    if (couponsDisabled || mode !== "qr") {
       void stopScanner();
       return;
     }
@@ -170,7 +173,7 @@ export function FoodCouponScanner() {
     return () => {
       void stopScanner();
     };
-  }, [mode, startScanner, stopScanner]);
+  }, [couponsDisabled, mode, startScanner, stopScanner]);
 
   useEffect(() => {
     if (mode !== "search" || manual.result || !manual.focusSearch) return;
@@ -211,6 +214,28 @@ export function FoodCouponScanner() {
   const meal = result && "meal" in result ? result.meal : undefined;
   const serving = result && "serving" in result ? result.serving : undefined;
   const zoneLabel = scannerContext.data?.foodOperatorZoneLabel;
+
+  if (couponsDisabled) {
+    return (
+      <div className="min-h-screen bg-background">
+        <div className="mx-auto flex max-w-lg items-center justify-between px-4 pt-4">
+          <h1 className="text-lg font-semibold">Food coupons</h1>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => {
+              void logout().then(() => router.replace("/login"));
+            }}
+          >
+            Sign out
+          </Button>
+        </div>
+        <p className="mx-auto max-w-lg px-4 py-8 text-base font-medium">
+          Digital food coupons are disabled. Please use physical passes.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-background">

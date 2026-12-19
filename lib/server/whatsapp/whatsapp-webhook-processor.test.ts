@@ -279,6 +279,19 @@ describe("whatsapp webhook processor", () => {
     infoSpy.mockRestore();
   });
 
+  it("does not send a coupon or start registration when coupons are disabled", async () => {
+    process.env.FOOD_COUPONS_ENABLED = "false";
+    replyToFoodCouponKeyword.mockClear();
+    processTurnMock.mockClear();
+    try {
+      await processVerifiedWhatsAppWebhook(buildTextWebhook("wamid.lunch-off", "LUNCH"));
+      expect(replyToFoodCouponKeyword).not.toHaveBeenCalled();
+      expect(processTurnMock).not.toHaveBeenCalled();
+    } finally {
+      delete process.env.FOOD_COUPONS_ENABLED;
+    }
+  });
+
   it("returns a food coupon without starting registration", async () => {
     await processVerifiedWhatsAppWebhook(buildTextWebhook("wamid.lunch", "  Lunch  "));
     expect(replyToFoodCouponKeyword).toHaveBeenCalledWith({

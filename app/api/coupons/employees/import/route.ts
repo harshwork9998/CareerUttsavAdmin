@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { requireSuperuser } from "@/lib/server/admin-auth";
+import { foodCouponsDisabledResponse } from "@/lib/server/coupons/food-coupons-guard";
 import { importCouponEmployees } from "@/lib/server/coupons/employee-store";
 
 export const dynamic = "force-dynamic";
@@ -8,6 +9,8 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
   const auth = await requireSuperuser();
   if (auth instanceof NextResponse) return auth;
+  const disabled = foodCouponsDisabledResponse();
+  if (disabled) return disabled;
   const form = await request.formData();
   const file = form.get("file");
   if (!(file instanceof File)) {

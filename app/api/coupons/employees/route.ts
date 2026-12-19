@@ -7,6 +7,8 @@ import {
   recipientMetaByMobile,
 } from "@/lib/server/coupons/directory";
 import { listEmployeeGroups } from "@/lib/server/coupons/employee-group-store";
+import { foodCouponsEnabled } from "@/lib/coupons/food-coupons-enabled";
+import { foodCouponsDisabledResponse } from "@/lib/server/coupons/food-coupons-guard";
 import { createCouponEmployee, listCouponEmployees } from "@/lib/server/coupons/employee-store";
 
 export const dynamic = "force-dynamic";
@@ -51,12 +53,15 @@ export async function GET(request: Request) {
         1,
     })),
     groups,
+    foodCouponsEnabled: foodCouponsEnabled(),
   });
 }
 
 export async function POST(request: Request) {
   const auth = await requireSuperuser();
   if (auth instanceof NextResponse) return auth;
+  const disabled = foodCouponsDisabledResponse();
+  if (disabled) return disabled;
   const body = (await request.json()) as {
     name?: string;
     designation?: string;

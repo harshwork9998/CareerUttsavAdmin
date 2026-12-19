@@ -360,6 +360,7 @@ export function CouponsView() {
           ungroupedCount: number;
           totalCount: number;
         };
+        foodCouponsEnabled?: boolean;
       };
     },
     refetchInterval: (query) =>
@@ -517,6 +518,11 @@ export function CouponsView() {
         title="Coupons"
         description="One lunch coupon and one snacks coupon for each mobile number. WhatsApp acceptance is not confirmed delivery."
       />
+      {employees.data?.foodCouponsEnabled === false ? (
+        <p className="text-sm font-medium">
+          Digital food coupons are disabled. Please use physical passes.
+        </p>
+      ) : null}
       <Tabs defaultValue="partners">
         <TabsList className="h-auto flex-wrap">
           <TabsTrigger value="partners">Partners / Universities</TabsTrigger>

@@ -1,5 +1,6 @@
 import { applyCampaignDeliveryStatus } from "@/lib/server/whatsapp/campaign-delivery-webhook";
 import { applyCouponDeliveryStatus } from "@/lib/server/coupons/delivery-webhook";
+import { foodCouponsEnabled } from "@/lib/coupons/food-coupons-enabled";
 import {
   foodCouponKeywordYieldsToRegistration,
   parseFoodCouponKeyword,
@@ -190,7 +191,9 @@ async function processInboundUserMessageSerialized(
     keyword &&
     !foodCouponKeywordYieldsToRegistration(sessionExpired ? null : existingConversation)
   ) {
-    await replyToFoodCouponKeyword({ waId, meal: keyword });
+    if (foodCouponsEnabled()) {
+      await replyToFoodCouponKeyword({ waId, meal: keyword });
+    }
     await markWhatsAppInboundMessageProcessed(message.messageId);
     return;
   }

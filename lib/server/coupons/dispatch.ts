@@ -20,6 +20,7 @@ import {
   issueCouponPairs,
   type CouponIssueTarget,
 } from "@/lib/server/coupons/issue";
+import { assertFoodCouponsEnabled } from "@/lib/coupons/food-coupons-enabled";
 import { prisma } from "@/lib/server/prisma";
 
 export type CouponDispatchMode = "send" | "resend";
@@ -164,6 +165,7 @@ export async function dispatchCouponMessages(
   results: Array<{ mobileLast10: string; meals: MealDispatchResult[]; created: boolean }>;
   failed: { phone: string; reason: string }[];
 }> {
+  assertFoodCouponsEnabled();
   const prepared = await deps.issue(eventId, targets);
   const results: Array<{ mobileLast10: string; meals: MealDispatchResult[]; created: boolean }> = [];
   const now = deps.now();

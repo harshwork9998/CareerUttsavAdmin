@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { parseFoodZoneInput } from "@/lib/coupons/food-zone";
 import { requireSuperuser } from "@/lib/server/admin-auth";
+import { foodCouponsDisabledResponse } from "@/lib/server/coupons/food-coupons-guard";
 import {
   assignRecipientFoodZones,
   bulkSetRecipientFoodZone,
@@ -13,6 +14,8 @@ export const dynamic = "force-dynamic";
 export async function PATCH(request: Request) {
   const auth = await requireSuperuser();
   if (auth instanceof NextResponse) return auth;
+  const disabled = foodCouponsDisabledResponse();
+  if (disabled) return disabled;
   const body = await request.json().catch(() => null);
   if (!body || typeof body !== "object") {
     return NextResponse.json({ error: "Invalid body" }, { status: 400 });

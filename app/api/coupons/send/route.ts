@@ -4,6 +4,7 @@ import { requireSuperuser } from "@/lib/server/admin-auth";
 import { assertCouponEmployeeTargetsActive } from "@/lib/server/coupons/employee-coupon-eligibility";
 import { prisma } from "@/lib/server/prisma";
 import { CURRENT_EVENT_ID } from "@/lib/current-events";
+import { foodCouponsDisabledResponse } from "@/lib/server/coupons/food-coupons-guard";
 import { dispatchCouponMessages, type CouponDispatchMode } from "@/lib/server/coupons/dispatch";
 import type { CouponIssueTarget } from "@/lib/server/coupons/issue";
 
@@ -12,6 +13,8 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
   const auth = await requireSuperuser();
   if (auth instanceof NextResponse) return auth;
+  const disabled = foodCouponsDisabledResponse();
+  if (disabled) return disabled;
   try {
     const body = (await request.json()) as {
       mode?: CouponDispatchMode;

@@ -1,5 +1,8 @@
 import { NextResponse } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { FOOD_COUPONS_DISABLED_MESSAGE } from "@/lib/coupons/food-coupons-enabled";
+import { issueCouponPairs } from "@/lib/server/coupons/issue";
 
 const requireSuperuser = vi.fn();
 
@@ -43,9 +46,18 @@ vi.mock("@/lib/server/coupons/dispatch", () => ({
   dispatchCouponMessages: vi.fn(),
 }));
 
+const originalCouponsFlag = process.env.FOOD_COUPONS_ENABLED;
+
 describe("coupon management routes", () => {
   beforeEach(() => {
     requireSuperuser.mockReset();
+    if (originalCouponsFlag === undefined) delete process.env.FOOD_COUPONS_ENABLED;
+    else process.env.FOOD_COUPONS_ENABLED = originalCouponsFlag;
+  });
+
+  afterEach(() => {
+    if (originalCouponsFlag === undefined) delete process.env.FOOD_COUPONS_ENABLED;
+    else process.env.FOOD_COUPONS_ENABLED = originalCouponsFlag;
   });
 
   it("rejects a food operator before coupon data is read", async () => {
@@ -111,5 +123,36 @@ describe("coupon management routes", () => {
       })
     );
     expect(response.status).toBe(403);
+  });
+
+  it("refuses issuance and still allows reporting when coupons are disabled", async () => {
+    process.env.FOOD_COUPONS_ENABLED = "false";
+    vi.mocked(issueCouponPairs).mockClear();
+    requireSuperuser.mockResolvedValue({ user: { id: "admin-1", role: "superuser" } });
+    const { POST } = await import("@/app/api/coupons/issue/route");
+    const { GET } = await import("@/app/api/coupons/representatives/route");
+    const issued = await POST(
+      new Request("http://localhost/api/coupons/issue", {
+        method: "POST",
+        body: JSON.stringify({
+          targets: [
+            {
+              name: "Asha",
+              institution: "River College",
+              phone: "9876543210",
+              sourceKind: "representative",
+            },
+          ],
+        }),
+      })
+    );
+    const report = await GET();
+    expect(issued.status).toBe(503);
+    expect(await issued.json()).toMatchObject({
+      error: FOOD_COUPONS_DISABLED_MESSAGE,
+      code: "food_coupons_disabled",
+    });
+    expect(vi.mocked(issueCouponPairs)).not.toHaveBeenCalled();
+    expect(report.status).toBe(200);
   });
 });

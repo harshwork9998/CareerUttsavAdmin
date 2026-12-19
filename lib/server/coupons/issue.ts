@@ -7,6 +7,7 @@ import {
   rebindEmployeeRecipientForIssuance,
   recipientRequiresEmployeeRebind,
 } from "@/lib/server/coupons/employee-coupon-eligibility";
+import { assertFoodCouponsEnabled } from "@/lib/coupons/food-coupons-enabled";
 import { prisma } from "@/lib/server/prisma";
 
 export type CouponIssueTarget = {
@@ -220,6 +221,7 @@ export async function issueCouponPairs(
   targets: readonly CouponIssueTarget[],
   store: CouponIssueStore = prismaCouponStore
 ): Promise<{ issued: IssuedCouponPair[]; failed: CouponIssueFailure[] }> {
+  assertFoodCouponsEnabled();
   const failed: CouponIssueFailure[] = [];
   const grouped = new Map<string, CouponIssueTarget>();
   for (const target of targets) {

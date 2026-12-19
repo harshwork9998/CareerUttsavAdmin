@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { foodCouponsEnabled } from "@/lib/coupons/food-coupons-enabled";
 import { foodZoneLabel } from "@/lib/coupons/food-zone";
 import { requireFoodRedemptionUser } from "@/lib/server/admin-auth";
 
@@ -13,5 +14,6 @@ export async function GET() {
     operatorName: auth.user.name,
     foodOperatorZone: zone,
     foodOperatorZoneLabel: zone ? foodZoneLabel(zone) : null,
+    foodCouponsEnabled: foodCouponsEnabled(),
   });
 }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { COUPON_DELIVERY_UNAVAILABLE_MESSAGE } from "@/lib/coupons/food-coupon";
 import { requireSuperuser } from "@/lib/server/admin-auth";
+import { foodCouponsDisabledResponse } from "@/lib/server/coupons/food-coupons-guard";
 import { issueCouponPairs, type CouponIssueTarget } from "@/lib/server/coupons/issue";
 import { CURRENT_EVENT_ID } from "@/lib/current-events";
 
@@ -10,6 +11,8 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
   const auth = await requireSuperuser();
   if (auth instanceof NextResponse) return auth;
+  const disabled = foodCouponsDisabledResponse();
+  if (disabled) return disabled;
 
   try {
     const body = (await request.json()) as { targets?: CouponIssueTarget[] };

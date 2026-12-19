@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { requireFoodRedemptionUser } from "@/lib/server/admin-auth";
+import { foodCouponsDisabledResponse } from "@/lib/server/coupons/food-coupons-guard";
 import { redeemFoodCoupon } from "@/lib/server/coupons/redeem";
 
 export const dynamic = "force-dynamic";
@@ -8,6 +9,8 @@ export const dynamic = "force-dynamic";
 export async function POST(request: Request) {
   const auth = await requireFoodRedemptionUser();
   if (auth instanceof NextResponse) return auth;
+  const disabled = foodCouponsDisabledResponse();
+  if (disabled) return disabled;
   let qrPayload = "";
   let idempotencyKey = "";
   try {

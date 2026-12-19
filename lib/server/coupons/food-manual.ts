@@ -12,6 +12,7 @@ import {
 import { normalizeIndianMobileInput } from "@/lib/indian-mobile";
 import { attendanceDateKey } from "@/lib/registration-attendance";
 import { redeemFoodCoupon, type FoodRedemptionResult } from "@/lib/server/coupons/redeem";
+import { assertFoodCouponsEnabled } from "@/lib/coupons/food-coupons-enabled";
 import { prisma } from "@/lib/server/prisma";
 
 const SEARCH_POOL = 80;
@@ -25,6 +26,7 @@ export async function searchFoodRecipients(input: {
   if (!input.operatorZone) {
     return { outcome: "operator_unassigned" as const, results: [] };
   }
+  assertFoodCouponsEnabled();
   const query = input.query.trim();
   if (!foodSearchQueryAccepted(query)) {
     return { outcome: "query" as const, results: [] };
@@ -145,6 +147,7 @@ export async function redeemFoodCouponManually(input: {
   eventId?: string;
   now?: Date;
 }): Promise<FoodRedemptionResult | { outcome: "not_issued" | "revoked"; message: string }> {
+  assertFoodCouponsEnabled();
   if (!input.operatorZone) {
     return {
       outcome: "operator_unassigned",

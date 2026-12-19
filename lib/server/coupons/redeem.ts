@@ -16,6 +16,7 @@ import {
   attendanceDateForStorage,
   istCalendarDate,
 } from "@/lib/registration-attendance";
+import { assertFoodCouponsEnabled } from "@/lib/coupons/food-coupons-enabled";
 import { prisma } from "@/lib/server/prisma";
 
 type PrismaTransactionClient = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
@@ -428,6 +429,7 @@ export async function redeemFoodCoupon(
   store?: FoodRedemptionStore,
   operatorZoneForTest?: FoodZone
 ): Promise<FoodRedemptionResult> {
+  assertFoodCouponsEnabled();
   if (store) {
     if (!operatorZoneForTest) {
       throw new Error("operatorZoneForTest is required with an injected store");
