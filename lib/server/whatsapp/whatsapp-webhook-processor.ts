@@ -27,6 +27,7 @@ import {
   registrationEntryPassQrDelivered,
 } from "@/lib/server/whatsapp/whatsapp-bot-dispatcher";
 import { recordEntryPassAnchorForRegistration } from "@/lib/server/whatsapp/whatsapp-growth-schedule-eligibility";
+import { whatsappPostRegistrationGrowthEnabled } from "@/lib/server/whatsapp/whatsapp-post-registration-growth-enabled";
 import { schedulePostRegistrationGrowthTriggers } from "@/lib/server/whatsapp/whatsapp-post-registration-schedule";
 import { processWhatsAppRegistrationConversationTurnAsync } from "@/lib/server/whatsapp/whatsapp-registration-duplicate-flow";
 import {
@@ -283,12 +284,14 @@ async function processInboundUserMessageSerialized(
       deliveredAt: new Date(),
     });
     try {
-      await schedulePostRegistrationGrowthTriggers({
-        waId,
-        registrationId: registrationCompletion.registrationId,
-        completedAt: entryPassDeliveredAt,
-        conversation: registrationCompletion.conversation,
-      });
+      if (whatsappPostRegistrationGrowthEnabled()) {
+        await schedulePostRegistrationGrowthTriggers({
+          waId,
+          registrationId: registrationCompletion.registrationId,
+          completedAt: entryPassDeliveredAt,
+          conversation: registrationCompletion.conversation,
+        });
+      }
     } catch (error) {
       console.error("[whatsapp-growth] schedule failed", {
         event: "growth_schedule_failed",

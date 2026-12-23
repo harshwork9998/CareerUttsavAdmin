@@ -5,6 +5,7 @@ import { channelInvitePromotionalBlockReason } from "@/lib/server/whatsapp/whats
 import { maskWaId } from "@/lib/server/whatsapp/meta-webhook";
 import { loadWhatsAppConversationRecordByWaId } from "@/lib/server/whatsapp/whatsapp-conversation-store";
 import { buildPostRegistrationGrowthAction } from "@/lib/server/whatsapp/whatsapp-post-registration-messages";
+import { whatsappPostRegistrationGrowthEnabled } from "@/lib/server/whatsapp/whatsapp-post-registration-growth-enabled";
 import { recoverMissingPostRegistrationGrowthSchedules } from "@/lib/server/whatsapp/whatsapp-post-registration-recovery";
 import {
   cancelPostRegistrationGrowthTrigger,
@@ -164,6 +165,9 @@ export async function processPostRegistrationGrowthTriggers(
   now = new Date()
 ): Promise<PostRegistrationGrowthProcessorResult> {
   const result = emptyResult();
+  if (!whatsappPostRegistrationGrowthEnabled()) {
+    return result;
+  }
   const recovery = await recoverMissingPostRegistrationGrowthSchedules(now);
   await rescheduleOverdueGrowthSequences(now);
   result.recoveryExamined = recovery.examined;

@@ -395,6 +395,33 @@ describe("webhook post-registration growth & recovery regression", () => {
     expect(hoisted.triggerCount).toBe(4);
   });
 
+  it("keeps registration and entry-pass delivery without scheduling growth when disabled", async () => {
+    const original = process.env.WHATSAPP_POST_REGISTRATION_GROWTH_ENABLED;
+    process.env.WHATSAPP_POST_REGISTRATION_GROWTH_ENABLED = "false";
+    try {
+      await processVerifiedWhatsAppWebhook(buildTextWebhook("wamid.growth-off", "finish"));
+
+      expect(saveConversationMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          status: "COMPLETED",
+          completedRegistrationId: REGISTRATION_ID,
+        }),
+        expect.any(Object)
+      );
+      expect(hoisted.markCalls).toBe(1);
+      expect(hoisted.eligibilityAt).not.toBeNull();
+      expect(scheduleMock).not.toHaveBeenCalled();
+      const dispatchedKinds = hoisted.dispatchCalls[0]?.map((action) => action.type) ?? [];
+      expect(dispatchedKinds).toContain("MEDIA");
+    } finally {
+      if (original === undefined) {
+        delete process.env.WHATSAPP_POST_REGISTRATION_GROWTH_ENABLED;
+      } else {
+        process.env.WHATSAPP_POST_REGISTRATION_GROWTH_ENABLED = original;
+      }
+    }
+  });
+
   it("documents overdue promotional timing risk after prolonged worker outage", async () => {
     const entryPassAt = new Date("2026-10-15T12:00:00.000Z");
     const workerNow = new Date(

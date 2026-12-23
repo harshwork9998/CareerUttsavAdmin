@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/server/prisma";
 import { maskWaId } from "@/lib/server/whatsapp/meta-webhook";
 import { loadWhatsAppConversationRecordByWaId } from "@/lib/server/whatsapp/whatsapp-conversation-store";
+import { whatsappPostRegistrationGrowthEnabled } from "@/lib/server/whatsapp/whatsapp-post-registration-growth-enabled";
 import { schedulePostRegistrationGrowthTriggers } from "@/lib/server/whatsapp/whatsapp-post-registration-schedule";
 
 /** Only registrations with a stored entry-pass QR acceptance within this window may recover. */
@@ -18,6 +19,15 @@ export type PostRegistrationGrowthRecoveryResult = {
 export async function recoverMissingPostRegistrationGrowthSchedules(
   now = new Date()
 ): Promise<PostRegistrationGrowthRecoveryResult> {
+  if (!whatsappPostRegistrationGrowthEnabled()) {
+    return {
+      examined: 0,
+      recovered: 0,
+      failed: 0,
+      skipped: 0,
+      skippedWithoutQrEvidence: 0,
+    };
+  }
   const since = new Date(now.getTime() - POST_REGISTRATION_GROWTH_RECOVERY_LOOKBACK_MS);
   const conversations = await prisma.whatsAppRegistrationConversation.findMany({
     where: {

@@ -4,6 +4,7 @@ import {
   postRegistrationGrowthDueAt,
   type PostRegistrationGrowthKind,
 } from "@/lib/server/whatsapp/whatsapp-post-registration-messages";
+import { whatsappPostRegistrationGrowthEnabled } from "@/lib/server/whatsapp/whatsapp-post-registration-growth-enabled";
 import { insertPostRegistrationGrowthTriggers } from "@/lib/server/whatsapp/whatsapp-post-registration-store";
 import { startPostRegistrationGrowthWorker } from "@/lib/server/whatsapp/whatsapp-post-registration-worker";
 
@@ -41,6 +42,9 @@ export async function schedulePostRegistrationGrowthTriggers(input: {
   completedAt: Date;
   conversation: WhatsAppConversationState | null;
 }): Promise<{ scheduled: boolean; reason?: string }> {
+  if (!whatsappPostRegistrationGrowthEnabled()) {
+    return { scheduled: false, reason: "growth_disabled" };
+  }
   const reason = postRegistrationGrowthScheduleBlockReason(input);
   if (reason) {
     return { scheduled: false, reason };
